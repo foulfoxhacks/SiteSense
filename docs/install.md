@@ -70,9 +70,24 @@ pnpm sitesense users reset-password admin@example.com
 
 This sets a new password (at least 10 characters) and signs out all of that user's sessions.
 
-## Running under systemd or Docker
+## Docker
 
-The `infrastructure/` folder has no unit files or Dockerfiles yet; see [known limitations](known-limitations.md). A minimal systemd unit runs `node --import tsx packages/cli/src/bin.ts start` from the checkout as an unprivileged user, with `SITESENSE_DATA_DIR` and `SITESENSE_SECRET_KEY` in an `EnvironmentFile`.
+> **Not yet verified.** These files were written on a machine without Docker. The CI workflow builds the image and smoke-tests the compose stack, but has not run yet. The entrypoint's `web` and `cli` modes have been run outside a container.
+
+```sh
+cp infrastructure/docker/.env.example infrastructure/docker/.env   # set POSTGRES_PASSWORD and SITESENSE_SECRET_KEY
+docker compose -f infrastructure/docker/compose.yaml up -d --build
+# open http://localhost:3000/setup to create the first administrator
+docker compose -f infrastructure/docker/compose.yaml up -d --scale worker=3
+```
+
+The compose stack runs PostgreSQL 17, the web app (which applies migrations) and workers that start once the web app is healthy. One image serves every role; its entrypoint takes `web`, `worker`, `supervised` (the recovery supervisor in one container) or `cli <command>`, for example `docker compose exec web sh /app/infrastructure/docker/entrypoint.sh cli backup /var/lib/sitesense/backup.ssbk`.
+
+## systemd
+
+> **Not yet verified on a systemd host.**
+
+See [infrastructure/systemd/README.md](../infrastructure/systemd/README.md). `sitesense.service` runs the recovery supervisor, which runs the web app and, on PostgreSQL, a worker. `sitesense-worker@.service` adds more workers. Both units run as an unprivileged user with filesystem hardening.
 
 ## Windows: long paths
 

@@ -1,0 +1,78 @@
+# SiteSense with PostgreSQL and separate workers.
+#   cp infrastructure/docker/.env.example infrastructure/docker/.env   # then set the secrets
+#   docker compose -f infrastructure/docker/compose.yaml up -d --build
+#   open http://localhost:3000/setup to create the first administrator
+#   docker compose -f infrastructure/docker/compose.yaml up -d --scale worker=3   # more workers
+#
+# Status: not yet run (no Docker host during development). CI validates this file with `docker compose config`.
+name: sitesense
+
+x-app: &app
+  build:
+    context: ../..
+    dockerfile: infrastructure/docker/Dockerfile
+  image: sitesense:local
+  restart: unless-stopped
+  environment: &app-env
+    DATABASE_URL: postgres://sitesense:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/sitesense
+    SITESENSE_SECRET_KEY: ${SITESENSE_SECRET_KEY:?set SITESENSE_SECRET_KEY in .env}
+    SITESENSE_LOG_LEVEL: ${SITESENSE_LOG_LEVEL:-info}
+  volumes:
+    - sitesense-data:/var/lib/sitesense
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sitesense
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: sitesense
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sitesense -d sitesense"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    <<: *app
+    command: ["web"]
+    ports:
+      - "${SITESENSE_PORT:-3000}:3000"
+    environment:
+      <<: *app-env
+      PORT: "3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 40s
+      retries: 3
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    environment:
+      <<: *app-env
+      WORKER_HEALTH_PORT: "9464"
+    # The web service applies migrations; workers start once it is healthy.
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9464/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    # On SIGTERM the worker stops claiming, aborts its current job and returns it to the queue for retry.
+    stop_grace_period: 90s
+
+volumes:
+  postgres-data:
+  sitesense-data:

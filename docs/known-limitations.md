@@ -11,7 +11,7 @@
 - **CSP allows inline scripts and styles** (no nonces yet).
 - **The REST API has no webhooks** and no write endpoints beyond proposing a crawl.
 - **Notifications are in-app only.**
-- **No packaging yet.** `infrastructure/docker` and `infrastructure/systemd` are empty. There is no Dockerfile, compose file or unit file.
+- **Packaging is unverified.** The Dockerfile, compose stack, systemd units and CI workflow exist but have not run yet: there was no Docker or systemd host during development.
 - **Windows long paths:** see [install.md](install.md#windows-long-paths).
 
 ## Blueprint scope not built

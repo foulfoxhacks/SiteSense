@@ -1,0 +1,67 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: typecheck + tests (PGlite and PostgreSQL ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["16", "17"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_USER: sitesense
+          POSTGRES_PASSWORD: sitesense
+          POSTGRES_DB: sitesense_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U sitesense" --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - name: tests on embedded PGlite
+        run: pnpm test
+      - name: tests on PostgreSQL
+        run: pnpm test
+        env:
+          SITESENSE_TEST_PG_URL: postgres://sitesense:sitesense@127.0.0.1:5432/sitesense_test
+      - name: web production build
+        run: pnpm --filter @sitesense/web build
+
+  container:
+    name: container image and compose file
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: validate compose file
+        run: POSTGRES_PASSWORD=x SITESENSE_SECRET_KEY=x docker compose -f infrastructure/docker/compose.yaml config --quiet
+      - name: build image
+        run: docker build -f infrastructure/docker/Dockerfile -t sitesense:ci .
+      - name: smoke test (PostgreSQL + web + worker)
+        env:
+          POSTGRES_PASSWORD: ci-password
+          SITESENSE_SECRET_KEY: ci-secret-key-not-for-production-0123456789
+        run: |
+          docker compose -f infrastructure/docker/compose.yaml up -d --wait --wait-timeout 240
+          health=$(curl -fsS http://127.0.0.1:3000/api/health)
+          echo "$health"
+          echo "$health" | grep -q '"driver":"postgres"'
+          # a worker container registered and is heartbeating
+          echo "$health" | grep -Eq '"workers":\{"running":[1-9]'
+      - name: logs on failure
+        if: failure()
+        run: docker compose -f infrastructure/docker/compose.yaml logs --no-color

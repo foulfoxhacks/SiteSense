@@ -1,0 +1,34 @@
+# Additional SiteSense workers (PostgreSQL only): systemctl enable --now sitesense-worker@1 sitesense-worker@2
+# Each instance exposes liveness on port 9460 + instance number.
+[Unit]
+Description=SiteSense worker %i
+After=network-online.target postgresql.service sitesense.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sitesense
+Group=sitesense
+WorkingDirectory=/opt/sitesense
+EnvironmentFile=/etc/sitesense/sitesense.env
+Environment=WORKER_HEALTH_PORT=946%i
+ExecStart=/usr/bin/node --import tsx apps/worker/src/index.ts
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=90
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictNamespaces=true
+ReadWritePaths=/var/lib/sitesense
+
+[Install]
+WantedBy=multi-user.target

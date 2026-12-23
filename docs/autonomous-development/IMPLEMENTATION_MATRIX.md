@@ -45,5 +45,8 @@ Code existing is not completion.
 | Remediation / Heal for websites | not started | |
 | MCP server, plugin SDK | not started | |
 | Email / webhook notifications | not started | |
-| Docker / systemd packaging | not started | |
+| Docker image + compose | implemented | not built or run: no Docker on the dev machine. Entrypoint `web`/`cli` modes run locally. CI job `container` will build and smoke-test it |
+| systemd units | implemented | not run: no systemd host |
+| CI workflow | implemented | `.github/workflows/ci.yml`: typecheck, tests on PGlite + PostgreSQL 16/17, web build, image build + compose smoke test. Not yet run (no remote) |
+| Linting | not started | no linter configured |
 | Production security hardening | in progress | see SECURITY_REVIEW.md |
