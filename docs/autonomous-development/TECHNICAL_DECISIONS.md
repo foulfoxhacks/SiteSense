@@ -142,3 +142,11 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - CI: Chromium is installed (cached) only in the PostgreSQL 17 job, which sets `SITESENSE_TEST_RENDER=1`. With the flag set, a missing browser fails the run rather than skipping. The PostgreSQL 16 job runs without Chromium and tests the "unavailable" path.
 - Docker: no browser by default (`playwright-core` adds about 14 MB unpacked). `--build-arg SITESENSE_RENDERING=1` installs the headless shell with system libraries.
 - Local development: `PLAYWRIGHT_BROWSERS_PATH` must point at a short folder (see SESSION_HANDOFF).
+
+## TD-22: Framework adapters edit source text in place (2026-12-23)
+
+- **Typed operations, exact edits.** Agents and people propose one of nine typed changes. An adapter turns them into edits that carry the full before and after content of each target. This is what a fingerprint covers and what a rollback restores; there is no free-form write.
+- **Minimal diffs.** HTML is parsed with parse5 (through cheerio, already a dependency) only to get source offsets; edits splice the original text, so formatting, comments and unknown markup stay byte-for-byte. Re-serializing the DOM was rejected because it rewrites whole files.
+- **Next.js through the TypeScript compiler API** (`typescript`, already in the lockfile, added as a runtime dependency of `@sitesense/adapters` and as a Next.js server external). A regex over source code was rejected as unsafe. Only string literals in a static `metadata` object are replaced, or one property is inserted; anything computed is refused.
+- **WordPress over REST only**, with Application Passwords (core since 5.6). No XML-RPC, no plugin of our own, no database access. SEO fields only through Yoast or Rank Math post meta, and only when exposed over REST.
+- **Local folders need an operator decision.** A web user with integration rights could otherwise make the server write into any folder; local adapters may only use folders inside `SITESENSE_ADAPTER_ROOTS` (default `<data dir>/sites`).

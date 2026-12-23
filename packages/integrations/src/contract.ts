@@ -9,7 +9,7 @@
  */
 import type { Db, HealthState } from "@sitesense/database";
 
-export type ProviderCategory = "notifications" | "search-data" | "analytics" | "developer" | "social" | "community" | "ai";
+export type ProviderCategory = "notifications" | "search-data" | "analytics" | "developer" | "social" | "community" | "ai" | "websites";
 
 export const CATEGORY_LABELS: Record<ProviderCategory, string> = {
   notifications: "Notifications",
@@ -19,6 +19,7 @@ export const CATEGORY_LABELS: Record<ProviderCategory, string> = {
   social: "Social",
   community: "Community",
   ai: "AI providers",
+  websites: "Websites",
 };
 
 export interface ConfigField {

@@ -2,6 +2,21 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 23 (2026-12-23): framework adapters (Phase D item 19)
+
+- **New package `@sitesense/adapters`** (depends on core, crawling, cheerio and the TypeScript compiler, all already in the lockfile).
+  - `ops.ts`: nine typed patch operations with strict validation (paths, URLs, robots directives, JSON-LD shape, size limits). No generic write.
+  - `contract.ts`: the `SiteAdapter` contract (detect, readPage, plan, read, write); edits with exact before/after content; `planFingerprint`; all-or-nothing `applyEdits` (pre-check every target, revert written edits on a failed write); `inverse` and `readBack`.
+  - `fs-safe.ts`: `ConfinedFs`: relative paths only, no `..`, drive letters or streams, no symbolic links or junctions anywhere on a path, real-path check, atomic writes.
+  - `html-edit.ts`: minimal-diff HTML edits from parse5 source offsets (title, meta, canonical, robots, JSON-LD, alt, links); values escaped; JSON-LD safe inside `<script>`.
+  - Adapters: **static HTML**, **Next.js** (TypeScript AST; plain metadata strings and static robots/sitemap files only, everything else refused with a reason) and **WordPress** (REST API, Application Password; Yoast/Rank Math meta when exposed over REST, alt text and links in content).
+  - `mapping.ts`: 21 audit checks mapped to remediations, with values filled in from the evidence where they follow from it.
+  - `registry.ts`: adapter factories (plugins can add more) and the allowed-roots rule for local folders (`SITESENSE_ADAPTER_ROOTS`, default `<data dir>/sites`).
+- **WordPress integration provider** (`packages/integrations/src/providers/wordpress.ts`, new category Websites): encrypted Application Password, health check that only reads, revoke.
+- **Fixtures**: `tests/fixtures/projects/static-site` and `nextjs-app` (copied to a temporary folder before any write), `tests/fixtures/wordpress-mock.ts` (REST API and public pages).
+- **Docs**: docs/adapters.md; capability matrix, TD-22, S-25, KNOWN_ISSUES 29, INTEGRATION_STATUS.
+- **Verified**: see TEST_HISTORY. Nothing was written outside temporary folders; no real WordPress site was contacted.
+
 ## Cycle 22 (2026-12-23): PublishPilot and Mastodon (Phase C item 16, partial)
 
 - **Permission `post.publish`** (owners and admins; never API keys or agents).

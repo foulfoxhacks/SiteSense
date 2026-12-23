@@ -13,6 +13,7 @@
     "./mastodon-text": "./src/providers/mastodon-text.ts"
   },
   "dependencies": {
+    "@sitesense/adapters": "workspace:*",
     "@sitesense/core": "workspace:*",
     "@sitesense/database": "workspace:*"
   }

@@ -15,6 +15,7 @@ No third-party integration is connected. Google Search Console, Anthropic, GitHu
 | Discord | chat notifications | a webhook on a channel the user chooses; **the user has to create it** | implemented; verified against a local mock only |
 | Telegram | chat notifications | a bot from @BotFather added to the user's chat; **the user has to create it** | implemented; verified against a local mock only |
 | Mastodon | PublishPilot | an account and an access token (`write:statuses`, `read:accounts`) on an instance; **the user has to create them; approving a post publishes it publicly** | implemented; blocked on credentials; verified against a local mock only (docs/publish.md) |
+| WordPress | remediation (framework adapter) | a site URL and an Application Password for a user who can edit pages and posts (WordPress 5.6+, https); Yoast SEO or Rank Math fields must be exposed over REST for SEO-field changes; **the user has to create the password; approving a remediation then changes the live site** | implemented; verified against a local mock only (docs/adapters.md) |
 | Other social platforms (11) | social modules | official developer access per platform; publishing always needs human approval | not started |
 | Playwright / Chromium | JavaScript rendering | `playwright-core` 1.66.1 (npm) and Chrome Headless Shell 161.0.8219.4 via Playwright's installer (approved 2026-12-23) | implemented; verified against local fixture sites (local and CI) |
 
@@ -95,3 +96,10 @@ Research record: each integration gets a section here before implementation, cov
 - **Decision**: plain `fetch` through `safeFetch` (SSRF-checked, no redirects); posting only from the PublishPilot job (TD-21).
 - **Limitations**: text posts only; no OAuth flow (a pasted token); verified against a mock only.
 - **To verify for real**: a test account and token from the user (docs/publish.md). Nothing was created or posted.
+
+## WordPress (cycle 23)
+
+- Docs consulted (2026-12-23): REST API handbook, Authentication (https://developer.wordpress.org/rest-api/using-the-rest-api/authentication/): Application Passwords since 5.6, Basic auth, https only. The reference for pages, posts, settings, users/me and `meta` follows the handbook's endpoint reference as remembered; it was not re-read line by line in this cycle.
+- Auth: HTTP Basic with user name and Application Password; the password is encrypted at rest and never logged. Every request goes through `safeFetch` with redirects off.
+- Assumptions not verified against a real site: Yoast and Rank Math meta keys (`_yoast_wpseo_*`, `rank_math_*`) appear in REST `meta` only when registered with `show_in_rest`; Yoast `_yoast_wpseo_meta-robots-noindex` uses "1" for noindex and "2" for index; `yoast_head_json` is present when Yoast's REST output is on; `rest_route` fallback for sites without pretty permalinks is not built.
+- Decision: SEO fields only through plugin meta; no post-title changes; JSON-LD, robots.txt and sitemaps refused.

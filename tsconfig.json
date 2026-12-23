@@ -1,4 +1,5 @@
 {
   "extends": "./tsconfig.base.json",
-  "include": ["packages/*/src/**/*.ts", "apps/worker/src/**/*.ts", "apps/recovery/src/**/*.ts", "tests/**/*.ts"]
+  "include": ["packages/*/src/**/*.ts", "apps/worker/src/**/*.ts", "apps/recovery/src/**/*.ts", "tests/**/*.ts"],
+  "exclude": ["tests/fixtures/projects/**"]
 }

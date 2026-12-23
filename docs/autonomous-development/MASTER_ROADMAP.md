@@ -26,7 +26,7 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 12. Done: CompetitorGraph and backlink discovery from crawlable public data only: polite competitor crawls, page inventory, topic overlap counted in pages, links to your site observed in SiteSense's own crawls with provenance and lost tracking (cycle 13).
 13. Done (verified against a mock; real Google verification needs an OAuth client): RankSense from stored Search Console positions (no SERP scraping): daily position history, week-over-week drops and gains with impression floors and full-coverage rule, one drop notification per website and week through notify/webhook/email, daily scheduled `gsc.sync` with a default policy rule and migration 0009 for existing workspaces (cycle 16).
 
-## Phase C: Growth capabilities (current)
+## Phase C: Growth capabilities (done as far as credentials allow)
 
 14. Done (verified against a mock; real verification needs an Anthropic API key): AI provider abstraction (Anthropic first), with budgets and evidence logging. `@sitesense/ai` generate(); Anthropic Messages API adapter on the integration contract, encrypted key, configurable model and prices, `ai_tokens` and `ai_cost_cents` budgets, every call logged, timeouts and retries (cycle 19). Other providers (OpenAI, Gemini, OpenRouter) not built.
 15. Done (AnswerSense verified on local fixture sites; ContentForge verified against a mock, real verification needs an Anthropic API key): ContentForge and AnswerSense on top of it. AnswerSense is deterministic answer-engine readiness. ContentForge drafts (meta, brief, rewrite, answer) carry provenance and need human review; they are never published (cycle 20).
@@ -34,9 +34,9 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 17. Done (verified against a mock; real verification needs a GitHub token, a Discord webhook and a Telegram bot token): developer growth (GitHub API) and community growth (Discord/Telegram bots). GitHub provider on the integration contract (encrypted token, free health check, rate-limit headers honoured); daily `github.collect` operation storing dated readings (stars, forks, watchers, open issues and PRs, releases, issues opened and closed in 7 days); Discord webhook and Telegram bot notification providers (encrypted secrets, health checks that never post, mentions off, retry_after honoured, rejected credentials not retried). Each notification is posted on its own; digests are not built (cycle 21).
 18. Done: ConversionPilot (first-party event collection), experiments: tracking script without cookies or fingerprinting that honours DNT/GPC, collection endpoint limited by origin, size and shared rate limits with no IP stored, goals, funnels, two-variant experiments with server-checked deterministic assignment and a two-proportion test with honest "not enough data" states, retention. Verified end to end with a local fixture website (cycle 18).
 
-## Phase D: Autonomous operations
+## Phase D: Autonomous operations (current)
 
-19. Framework adapters (static HTML, Next.js and WordPress first) with typed remediation hooks.
+19. Done (verified against a mock; real verification needs a WordPress site URL and an Application Password): framework adapters with typed remediation hooks. `@sitesense/adapters`: nine typed patch operations, the SiteAdapter contract (detect, read, plan exact before/after edits, apply all-or-nothing, read back, inverse), path confinement. Static HTML and Next.js (plain metadata strings and static robots/sitemap files only; the rest refused with reasons) verified on local fixture projects; WordPress (REST API, Application Password, Yoast/Rank Math fields when exposed over REST, alt text and links in content) verified against a local mock. 21 audit checks mapped to remediations (cycle 23). The other 17 framework adapters are not built.
 20. Remediation with rollback and verification, gated by policy.
 21. Digital Twin (preview environments) for changes before they go live.
 22. MCP server and plugin SDK, scoped by the same RBAC.

@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@sitesense/adapters':
+        specifier: workspace:*
+        version: link:packages/adapters
       '@sitesense/ai':
         specifier: workspace:*
         version: link:packages/ai
@@ -107,6 +110,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@sitesense/adapters':
+        specifier: workspace:*
+        version: link:../../packages/adapters
       '@sitesense/ai':
         specifier: workspace:*
         version: link:../../packages/ai
@@ -201,6 +207,21 @@ importers:
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:../../packages/site-audit
+
+  packages/adapters:
+    dependencies:
+      '@sitesense/core':
+        specifier: workspace:*
+        version: link:../core
+      '@sitesense/crawling':
+        specifier: workspace:*
+        version: link:../crawling
+      cheerio:
+        specifier: ^1.2.0
+        version: 1.2.0
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/ai:
     dependencies:
@@ -342,6 +363,9 @@ importers:
 
   packages/integrations:
     dependencies:
+      '@sitesense/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@sitesense/core':
         specifier: workspace:*
         version: link:../core

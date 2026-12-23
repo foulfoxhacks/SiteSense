@@ -1,5 +1,3 @@
 # Current task
 
-Phase C is complete as far as it can go without credentials (cycles 18 to 22). The next cycle has not been chosen.
-
-Candidates, in NEXT_ACTIONS.md. Each social platform after Mastodon needs official API access before it can be verified; Bluesky (AT Protocol) is the next that can be built against a documented open API and a local mock.
+Phase D. Cycle 23 (framework adapters, roadmap 19) is done. Next: cycle 24, remediation with rollback and verification gated by policy (roadmap 20), using the adapters: a `remediation.apply` job on the Execution Fabric with a stored plan, an approval record bound to the plan fingerprint, snapshot, apply, verification by re-fetching and re-auditing the affected URLs, automatic rollback, budget and audit trail; UI with queue, diff, approve/reject and history.

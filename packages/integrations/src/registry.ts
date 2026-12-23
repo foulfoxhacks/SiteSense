@@ -6,6 +6,7 @@ import { anthropicProvider } from "./providers/anthropic";
 import { githubProvider } from "./providers/github";
 import { discordProvider, telegramProvider } from "./providers/chat";
 import { mastodonProvider } from "./providers/mastodon";
+import { wordpressProvider } from "./providers/wordpress";
 
 const planned = (id: string, name: string, category: PlannedProvider["category"], requirement: string): PlannedProvider => ({ kind: "planned", id, name, category, requirement });
 
@@ -24,6 +25,7 @@ const BUILT_IN: readonly ProviderEntry[] = [
   discordProvider,
   telegramProvider,
   mastodonProvider,
+  wordpressProvider,
   planned("bing-webmaster", "Bing Webmaster Tools", "search-data", "A Bing Webmaster API key."),
   planned("google-analytics", "Google Analytics 4", "analytics", "A Google Cloud OAuth client with Analytics access."),
   planned("gitdrop", "GitDrop", "developer", "API access to the GitDrop instance."),

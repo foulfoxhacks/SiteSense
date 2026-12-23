@@ -1,5 +1,9 @@
 # Next actions
 
+Phase D, in order: 24 remediation with rollback and verification (roadmap 20), 25 Digital Twin previews (roadmap 21), 26 MCP server and plugin SDK (roadmap 22). Cycle 23 (framework adapters) is done.
+
+Earlier candidates, still open:
+
 Phase C cycles 18 (ConversionPilot), 19 (AI provider), 20 (ContentForge/AnswerSense), 21 (GitHub/Discord/Telegram) and 22 (PublishPilot with Mastodon) are done.
 
 Next candidates:
@@ -14,3 +18,4 @@ Approvals and credentials needed from the user (prepared, not blocking):
 - A GitHub fine-grained token (read-only Metadata and Issues), a Discord webhook and a Telegram bot for test channels (docs/developer-growth.md).
 - A Mastodon test account and access token (`write:statuses`, `read:accounts`), plus a `publish_posts` limit. Approving a post then publishes it publicly (docs/publish.md).
 - Credentials for Bing and GA4.
+- For WordPress remediation: a site URL and an Application Password for a user who can edit pages and posts, ideally on a staging site first (docs/adapters.md).

@@ -9,11 +9,12 @@
     "start": "next start"
   },
   "dependencies": {
+    "@sitesense/adapters": "workspace:*",
+    "@sitesense/ai": "workspace:*",
     "@sitesense/autopilot": "workspace:*",
     "@sitesense/competitor-graph": "workspace:*",
-    "@sitesense/conversion-pilot": "workspace:*",
-    "@sitesense/ai": "workspace:*",
     "@sitesense/content": "workspace:*",
+    "@sitesense/conversion-pilot": "workspace:*",
     "@sitesense/core": "workspace:*",
     "@sitesense/crawling": "workspace:*",
     "@sitesense/database": "workspace:*",
