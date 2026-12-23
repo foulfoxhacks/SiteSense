@@ -5,7 +5,7 @@ Findings from development cycles. Severity uses the same scale as the audit (cri
 | ID | Finding | Severity | Status |
 |---|---|---|---|
 | S-1 | A worker could overwrite another worker's job outcome after losing its lease, which could mark a crawl succeeded with stale data. | medium (integrity) | **fixed** in cycle 2 (lease fencing; test `leases and fencing`) |
-| S-2 | CSP permits `'unsafe-inline'` scripts. | medium | open; needs nonce-based CSP through Next.js middleware |
+| S-2 | CSP permits `'unsafe-inline'` scripts. | medium | **fixed** (cycle 11): pages get a per-request nonce CSP from `proxy.ts` (`script-src 'self' 'nonce-…' 'strict-dynamic'`, `style-src 'self' 'nonce-…'`, `object-src 'none'`); no `'unsafe-inline'` in production. API routes and build assets get `default-src 'none'`. Development mode keeps `'unsafe-eval'` and inline styles for React's dev tooling. |
 | S-3 | Worker hostnames and PIDs are visible on Health & recovery. | low | mitigated: shown to owners and admins only |
 | S-4 | The test PostgreSQL server uses `trust` auth. | info | acceptable: it binds 127.0.0.1 only, is dev-only and is never started by the app |
 | S-5 | The login rate limiter is in-memory per process. | low | **fixed** in cycle 8: all limits are counted in the database (`rate_limits`, atomic upsert); tests with two connections and 40 concurrent hits lose no count; a test where another "replica" used up a key's window gets 429. |
@@ -19,6 +19,10 @@ Findings from development cycles. Severity uses the same scale as the audit (cri
 | S-13 | Email header injection through notification titles. | medium if unchecked | **mitigated**: CR/LF in the subject become spaces; other header values with line breaks are refused; addresses are validated; non-ASCII is RFC 2047 encoded. Test plus a mutation check. |
 | S-14 | SMTP passwords at rest. | medium | **mitigated**: AES-256-GCM in `integrations.credential_envelope`, never in `config` or list queries (tests assert it); erased on removal. Same key-rotation gap as S-8 (known issue 9). |
 | S-9 | Replay of signed webhooks. | low | mitigated: timestamp in the signed string; `verifyWebhookSignature` rejects anything older than 5 minutes; a delivery id is included for deduplication. |
+
+Checks that held in cycle 11:
+- Verified in the built app: a script, an inline event handler, a `javascript:` URL and a `style` attribute injected into a page were blocked; Next.js scripts carry the nonce; the nonce changes per request.
+- `'strict-dynamic'` means scripts loaded by nonce'd scripts are trusted; host allow-lists are ignored by modern browsers. Next.js only loads its own chunks.
 
 Checks that held in cycle 10:
 - Quotas protect receivers and relays from floods caused by many notifications; they cannot be set by users (constants in code).

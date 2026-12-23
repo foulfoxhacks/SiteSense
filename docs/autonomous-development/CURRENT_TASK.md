@@ -1,9 +1,11 @@
 # Current task
 
-**Cycle 11: Nonce-based CSP** (NEXT_ACTIONS item 1). Not started; selected as next. Last cycle of Phase A.
+Phase A is done. **Phase B, item 8: JavaScript rendering with Playwright** is next, and it is blocked on approval: it needs a Chromium download (~150 MB), which counts as installing a large dependency. Not started.
 
-Acceptance criteria:
-- `script-src` no longer contains `'unsafe-inline'`: each request gets a fresh nonce (Next.js `proxy.ts`), and Next.js applies it to its own scripts.
-- Every page still renders and hydrates with no CSP violations, checked in the built app (headers and a browser).
-- If `style-src` cannot drop `'unsafe-inline'`, the reason is documented.
-- Closes SECURITY_REVIEW S-2 and KNOWN_ISSUES 4.
+Acceptance criteria (once approved):
+- Rendering is optional per website and off by default; each rendered page counts against a crawl budget (pages and seconds).
+- Every request the browser makes (page, scripts, images, redirects) passes the SSRF guard; private addresses are refused unless the website allows them.
+- Rendered and raw HTML are both kept so audits can show what changed with JavaScript.
+- Tests cover a script-built page, a blocked private-address subrequest and the budget limit, on PGlite and PostgreSQL.
+
+If approval is not given, the next unblocked item is Phase B item 9 (SiteAudit expansion).

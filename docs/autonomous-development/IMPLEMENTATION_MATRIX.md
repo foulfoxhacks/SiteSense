@@ -52,4 +52,5 @@ Code existing is not completion.
 | systemd units | implemented | not run: no systemd host |
 | CI workflow | implemented, running | GitHub Actions on foulfoxhacks/sitesense: typecheck, tests on PGlite + PostgreSQL 16/17, web build, image build + compose smoke test |
 | Linting | not started | no linter configured |
+| Nonce-based CSP | implemented, verified | `apps/web/test/csp.test.ts`; built app checked in a browser: all pages hydrate with no violations, injected inline code blocked |
 | Production security hardening | in progress | see SECURITY_REVIEW.md |

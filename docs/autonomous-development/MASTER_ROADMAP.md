@@ -2,7 +2,7 @@
 
 The order follows dependencies. A module starts only when what it stands on is tested. The mandate's priority bands apply: foundation, then infrastructure, then intelligence, then growth, then autonomous operations; product quality is continuous.
 
-## Phase A: Foundation and infrastructure (current)
+## Phase A: Foundation and infrastructure (done)
 
 1. Done: PostgreSQL verification (local PostgreSQL 17, full suite + e2e).
 2. Done: Execution Fabric core (fencing, idempotency, concurrency keys, cancellation, reaping, worker registry, scheduler lease).
@@ -15,7 +15,9 @@ The order follows dependencies. A module starts only when what it stands on is t
 6. Done: **Per-provider quotas**: rate windows (N per period) on top of concurrency keys; used for webhook and email delivery per connection.
 7. Done: **API tests**: automated tests for `/api/v1` (auth, scopes, rate limit, CSV).
 
-## Phase B: Core intelligence
+Also finished in Phase A: a shared database rate limiter, `sitesense secrets rotate`, and a nonce-based Content Security Policy.
+
+## Phase B: Core intelligence (current)
 
 8. JavaScript rendering (Playwright, optional per site, budgeted, SSRF-guarded).
 9. SiteAudit expansion (schema.org vocabulary checks, more indexability checks).

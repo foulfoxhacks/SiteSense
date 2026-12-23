@@ -2,6 +2,15 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 11 (2026-12-23): nonce-based Content Security Policy
+
+- `apps/web/proxy.ts` now runs for every page and sets a CSP with a fresh 16-byte nonce on the request (Next.js tags its scripts with it) and the response: `script-src 'self' 'nonce-…' 'strict-dynamic'`, `style-src 'self' 'nonce-…'`, `object-src 'none'`. No `'unsafe-inline'` in production. API routes and `/_next` assets get `default-src 'none'`. Closes SECURITY_REVIEW S-2 and known issue 4.
+- Styles dropped `'unsafe-inline'` too: the one inline `style` attribute (duplicates page bar) became an SVG.
+- Verified in the built app: every page hydrates with no violations; a server action (refused email connection) still works and keeps input; client-side navigation works; injected inline script, inline handler, `javascript:` link and `style` attribute are blocked; 320 px has no overflow.
+- Found while testing: on the duplicates page the streamed content stayed behind "Loading…". The cause was the hidden browser pane (no animation frames, which React's reveal waits for), not CSP: running the pending reveal by hand worked with no violations.
+- Verified: 132/132 (+1 skipped) PGlite, 133/133 PostgreSQL 17.12; typecheck clean; web build ok.
+- MASTER_ROADMAP: Phase A done, Phase B current.
+
 ## Cycle 10 (2026-12-23): rate quotas on the Execution Fabric
 
 - Jobs can carry `rateKey`, `rateLimit` and `ratePeriodMs` ("at most N starts per period"; periods up to one day; validated on enqueue). Migration `0006_rate_quotas` adds the columns and a `job_claims` table (excluded from backups).

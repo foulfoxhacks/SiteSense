@@ -50,7 +50,7 @@ export default async function DuplicatesPage({ searchParams }: { searchParams: P
                 <td>
                   <div className="flex items-center gap-2">
                     <span className="w-12 tabular-nums">{p.duplicatePercent.toFixed(1)}%</span>
-                    <span aria-hidden="true" className="h-1.5 w-24 overflow-hidden rounded bg-raised"><span className="block h-full bg-medium" style={{ width: `${Math.min(100, p.duplicatePercent)}%` }} /></span>
+                    <svg aria-hidden="true" className="h-1.5 w-24 overflow-hidden rounded bg-raised" viewBox="0 0 100 1" preserveAspectRatio="none"><rect className="fill-medium" width={Math.min(100, Math.max(0, p.duplicatePercent))} height="1" /></svg>
                   </div>
                 </td>
                 <td className="tabular-nums">{p.matchedWords}</td>

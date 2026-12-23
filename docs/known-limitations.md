@@ -8,7 +8,6 @@
 - **Crash takeover waits for the lease.** When a worker dies, its job moves to another worker after the lease expires (60 s by default).
 - **Embedded database is single-process.** With PGlite, only one SiteSense process can use the data directory, and the worker runs inside the web app. Use PostgreSQL for separate or multiple workers.
 - **Audit titles are stored at crawl time.** Wording changes to checks show up only after the next crawl or re-analysis.
-- **CSP allows inline scripts and styles** (no nonces yet).
 - **The REST API has no write endpoints** beyond proposing a crawl.
 - **External notifications are webhooks and email (SMTP) only.** No Discord or Telegram delivery. Emails are plain text, in English, one per notification (no digests).
 - **The systemd units are unverified.** They have not run on a systemd host. The Docker image and compose stack are built and smoke-tested in CI.
