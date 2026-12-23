@@ -74,6 +74,10 @@ pnpm sitesense users reset-password admin@example.com
 
 This sets a new password (at least 10 characters) and signs out all of that user's sessions.
 
+## JavaScript rendering (optional)
+
+Rendering needs Chromium. See [rendering.md](rendering.md#installing-chromium): install it with Playwright's installer and set `PLAYWRIGHT_BROWSERS_PATH` for the web app and workers.
+
 ## Docker
 
 > CI builds this image and smoke-tests the compose stack on every push: PostgreSQL, web and a worker come up healthy.
@@ -86,6 +90,9 @@ docker compose -f infrastructure/docker/compose.yaml up -d --scale worker=3
 ```
 
 The compose stack runs PostgreSQL 17, the web app (which applies migrations) and workers that start once the web app is healthy. One image serves every role; its entrypoint takes `web`, `worker`, `supervised` (the recovery supervisor in one container) or `cli <command>`, for example `docker compose exec web sh /app/infrastructure/docker/entrypoint.sh cli backup /var/lib/sitesense/backup.ssbk`.
+
+
+The image has no browser, so JavaScript rendering reports "not installed". To include Chromium, build with `--build-arg SITESENSE_RENDERING=1`. This adds the headless shell (about 141 MiB download) and its system libraries.
 
 ## systemd
 

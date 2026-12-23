@@ -38,6 +38,9 @@ importers:
       '@sitesense/rank-sense':
         specifier: workspace:*
         version: link:packages/rank-sense
+      '@sitesense/renderer':
+        specifier: workspace:*
+        version: link:packages/renderer
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:packages/site-audit
@@ -125,6 +128,9 @@ importers:
       '@sitesense/rank-sense':
         specifier: workspace:*
         version: link:../../packages/rank-sense
+      '@sitesense/renderer':
+        specifier: workspace:*
+        version: link:../../packages/renderer
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:../../packages/site-audit
@@ -204,6 +210,9 @@ importers:
       '@sitesense/rank-sense':
         specifier: workspace:*
         version: link:../rank-sense
+      '@sitesense/renderer':
+        specifier: workspace:*
+        version: link:../renderer
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:../site-audit
@@ -295,6 +304,15 @@ importers:
   packages/policies: {}
 
   packages/rank-sense: {}
+
+  packages/renderer:
+    dependencies:
+      '@sitesense/core':
+        specifier: workspace:*
+        version: link:../core
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
 
   packages/site-audit:
     dependencies:
@@ -1765,6 +1783,11 @@ packages:
     resolution: {integrity: sha512-qcJu88Q2IWqJsDD529JKMdwGm/dvInW4HvQnRwiH9JtihJvzGOscDtHE3x1pBKeUOTysQ8kVmLnJ2kJu7yhcGA==}
     engines: {node: '>=12'}
 
+  playwright-core@1.66.1:
+    resolution: {integrity: sha512-lP5efAl+gYWinAxY57w9Nmrx84KG5xTxwNkMp+wygEFVXHLLjSIoVqRqW0DgJlLcTdr4qOKjyiyMb3tLHxJBAg==}
+    engines: {node: '>=20'}
+    hasBin: true
+
   postcss@8.5.23:
     resolution: {integrity: sha512-g50586zr4bZmwFiTlflMu8E0bDTb5I5gertgwAKmsdUlTQIhZtunzUlD1WSzwcVWPoAVpsrA6vlfCD7oXvRwgg==}
     engines: {node: ^10 || ^12 || >=14}
@@ -3010,6 +3033,8 @@ snapshots:
   picocolors@1.1.1: {}
 
   picomatch@4.0.7: {}
+
+  playwright-core@1.66.1: {}
 
   postcss@8.5.23:
     dependencies:

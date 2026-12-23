@@ -16,6 +16,7 @@ Read this first in a new session. Never rely on memory of a previous session; th
   - `ESBUILD_BINARY_PATH` must point to a short-path copy of `esbuild.exe` for tsx and drizzle-kit.
   - `SITESENSE_PG_BIN` must point to a short-path copy of the PostgreSQL `bin` folder from `node_modules/.pnpm/@embedded-postgres+windows-x64*/.../native`.
 - Docker and systemd are not available here.
+- JavaScript rendering: Chromium (Playwright headless shell 161.0.8219.4) was installed on 2026-12-23 into the session scratchpad: `PLAYWRIGHT_BROWSERS_PATH=C:/Users/<user>/AppData/Local/Temp/claude/s/248974383903/scratchpad/pw-browsers`. That folder may be gone in a new session. Reinstall with `cd packages/renderer && PLAYWRIGHT_BROWSERS_PATH=<short folder> node node_modules/playwright-core/cli.js install --only-shell chromium` (the user approved this download). Run the browser tests with `SITESENSE_TEST_RENDER=1` and the same `PLAYWRIGHT_BROWSERS_PATH`.
 - New migration: change `packages/database/src/schema.ts`, then run `tsx scripts/generate-migration.ts <name>`. This writes SQL, a snapshot and `migrations.generated.ts`. Add new tables to `BACKUP_TABLES` or `BACKUP_EXCLUDED`; a test enforces it.
 
 ## Rules carried forward

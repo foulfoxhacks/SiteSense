@@ -2,7 +2,7 @@
 
 ## Limitations of what is built
 
-- **No JavaScript rendering.** Pages are audited as served. Sites that build their content in the browser show up as thin or empty.
+- **JavaScript rendering is optional and partial.** It is off by default, needs Chromium on the server, and renders only the first pages of each crawl (see [rendering.md](rendering.md)). Pages past that cap, and competitor pages, are audited as served.
 - **Performance checks are indicators, not measurements.** The checks are document size, render-blocking tags and the fetch time of one request. No Lighthouse, Core Web Vitals or field data.
 - **PostgreSQL is verified locally only.** The full test suite and a multi-worker end-to-end run (including a worker crash) pass on PostgreSQL 17.12 on the development machine. No managed or remote PostgreSQL service, or other major version, has been tested.
 - **Crash takeover waits for the lease.** When a worker dies, its job moves to another worker after the lease expires (60 s by default).
@@ -29,7 +29,6 @@ These modules from the blueprint are not implemented. No UI, API or CLI command 
 The suggested order builds on what exists:
 
 1. **Packaging.** Add a Dockerfile and compose file (web + worker + PostgreSQL) and a systemd unit. Add a CI workflow running `pnpm test` and `pnpm typecheck`.
-2. **Playwright rendering.** Add an optional render mode in `packages/crawling`, behind a per-website setting and a budget. Use the same SSRF guard by routing requests through `safeFetch`.
 3. **Search Console data in the product.** The integration and sync exist (`gsc.sync`); KeywordBrain and RankSense read the stored rows.
 4. **Framework adapters and remediation.** Define typed remediation operations with `mutates: true`, rollback data and verification. They must pass the existing policy gate, where risk ≥ medium requires approval by default.
 5. **External notifications.** Add email and webhook delivery for the existing `notifications` table.

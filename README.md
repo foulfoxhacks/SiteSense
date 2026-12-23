@@ -17,6 +17,7 @@ This is an early build of the larger SiteSense blueprint. It does a narrow set o
   - The only operations are crawls (your websites and competitors), re-analysis and Search Console syncs. Nothing changes your website.
 - **CompetitorGraph**: polite crawls of competitor sites, with their page inventory, shared topics and links to your site observed in those crawls ([docs/competitors.md](docs/competitors.md)).
 - **Google Search Console** (built, verified only against a local mock; it needs a Google OAuth client you create): OAuth connection and a sync of clicks, impressions, CTR and position ([docs/search-console.md](docs/search-console.md)).
+- **JavaScript rendering** (optional, per website): headless Chromium through Playwright, with every browser request going through the crawler's address checks ([docs/rendering.md](docs/rendering.md)).
 - **RankSense**: Google positions from the same Search Console data (no search result scraping), with week-over-week drops and gains and drop notifications to webhooks and email ([docs/rankings.md](docs/rankings.md)).
 - **KeywordBrain**: queries and pages from the synced Search Console data, with period comparison, striking-distance queries and pages competing for the same query. Nothing is estimated ([docs/keywords.md](docs/keywords.md)).
 - **Platform**:

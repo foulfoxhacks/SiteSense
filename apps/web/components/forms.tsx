@@ -1,6 +1,6 @@
 "use client";
 import { startTransition, useActionState, useEffect, useState } from "react";
-import { addCompetitorAction, addRuleAction, selectSearchConsolePropertyAction, addWebsite, createApiKeyAction, createEmailAction, createWebhookAction, type FormState } from "@/app/app/actions";
+import { addCompetitorAction, addRuleAction, updateRenderingAction, selectSearchConsolePropertyAction, addWebsite, createApiKeyAction, createEmailAction, createWebhookAction, type FormState } from "@/app/app/actions";
 import { SMTP_MAX_RECIPIENTS, SMTP_SECURITY_CHOICES, WEBHOOK_EVENT_CHOICES } from "@/lib/webhook-events";
 import { buttonClass, inputClass, labelClass } from "./ui";
 
@@ -222,6 +222,23 @@ export function SearchConsolePropertyForm({ connectionId, sites, websites, curre
         </div>
       </div>
       <button className={buttonClass.primary} disabled={pending || !readable.length} type="submit">{pending ? "Saving…" : "Use this property"}</button>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+export function RenderingForm({ websiteId, renderJs, renderMaxPages }: { websiteId: string; renderJs: boolean; renderMaxPages: number }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(updateRenderingAction, undefined);
+  // Controlled so a refused submission keeps the choices.
+  const [f, setF] = useState({ renderJs, renderMaxPages: String(renderMaxPages) });
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} className="space-y-3">
+      <input type="hidden" name="websiteId" value={websiteId} />
+      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="renderJs" checked={f.renderJs} onChange={(e) => setF((c) => ({ ...c, renderJs: e.target.checked }))} className="accent-[var(--accent)]" />Render pages with JavaScript</label>
+      <div className="max-w-[220px]"><label htmlFor={`rj-pages-${websiteId.slice(0, 8)}`} className={labelClass}>Pages to render per crawl</label>
+        <input id={`rj-pages-${websiteId.slice(0, 8)}`} name="renderMaxPages" type="number" min={1} max={500} value={f.renderMaxPages} onChange={(e) => setF((c) => ({ ...c, renderMaxPages: e.target.value }))} className={inputClass} />
+      </div>
+      <button className={buttonClass.secondary} disabled={pending} type="submit">{pending ? "Saving…" : "Save rendering"}</button>
       <Feedback state={state} />
     </form>
   );

@@ -13,7 +13,7 @@ No third-party integration is connected. Google Search Console is built and veri
 | Anthropic API | ContentForge, AnswerSense | API key; spending limit agreed with the user; **approval needed (costs money)** | not started |
 | GitHub | developer growth | GitHub App or token | not started |
 | Social platforms (14) | social modules | official developer access per platform; publishing always needs human approval | not started |
-| Playwright / Chromium | JavaScript rendering | browser download (~150 MB) | not started |
+| Playwright / Chromium | JavaScript rendering | `playwright-core` 1.66.1 (npm) and Chrome Headless Shell 161.0.8219.4 via Playwright's installer (approved 2026-12-23) | implemented; verified against local fixture sites (local and CI) |
 
 Every provider below is also a `planned` entry in `packages/integrations/src/registry.ts`. Building one means replacing that entry with an `IntegrationProvider` and adding its tests.
 

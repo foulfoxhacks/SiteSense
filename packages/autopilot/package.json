@@ -17,6 +17,7 @@
     "@sitesense/integrations": "workspace:*",
     "@sitesense/policies": "workspace:*",
     "@sitesense/rank-sense": "workspace:*",
+    "@sitesense/renderer": "workspace:*",
     "@sitesense/site-audit": "workspace:*"
   }
 }

@@ -15,6 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         postgres: ["16", "17"]
+    env:
+      # JavaScript rendering tests run in the PostgreSQL 17 job only, with Chromium (headless shell)
+      # installed by Playwright's own installer into a cached folder. The PostgreSQL 16 job runs
+      # without Chromium and tests that crawls still work when rendering is unavailable.
+      SITESENSE_TEST_RENDER: ${{ matrix.postgres == '17' && '1' || '0' }}
+      PLAYWRIGHT_BROWSERS_PATH: /home/runner/.cache/sitesense-pw-browsers
     services:
       postgres:
         image: postgres:${{ matrix.postgres }}
@@ -32,6 +38,16 @@ jobs:
           node-version: 22
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
+      - name: cache Chromium for rendering tests
+        if: matrix.postgres == '17'
+        uses: actions/cache@v4
+        with:
+          path: /home/runner/.cache/sitesense-pw-browsers
+          key: pw-${{ runner.os }}-${{ hashFiles('packages/renderer/package.json') }}
+      - name: install Chromium headless shell and its system libraries
+        if: matrix.postgres == '17'
+        working-directory: packages/renderer
+        run: node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium
       - run: pnpm typecheck
       - name: tests on embedded PGlite
         run: pnpm test

@@ -14,7 +14,7 @@ Code existing is not completion.
 | Subsystem | State | Evidence / gap |
 |---|---|---|
 | Scout crawler (HTML) | integration verified | fixture-site tests; CLI and UI crawls; multi-worker e2e |
-| JavaScript rendering | not started | Playwright not wired in |
+| JavaScript rendering | verified against local fixture sites | `tests/rendering.test.ts`: rendered DOM and script-only links, document served from the fetched HTML, SSRF block for page scripts, navigation/WebSocket refusal, request cap, render budget per crawl, `crawl.website` end to end with the budget; without Chromium, the crawl still succeeds. Browser tests run when `SITESENSE_TEST_RENDER=1` (the CI PostgreSQL 17 job). Browser check of the settings panel and a rendered crawl |
 | SiteAudit (65 checks) | tested | `packages/site-audit/test` (audit + expansion fixture sites); used in e2e crawls. Structured data: JSON-LD only, built-in list of 847 schema.org types, Google required/recommended properties for 15 rich result types |
 | DuplicateSense | tested | `packages/duplicate-sense/test` |
 | AutoPilot policy + lifecycle | integration verified | `tests/autopilot.test.ts`; e2e on PostgreSQL |

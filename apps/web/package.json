@@ -19,6 +19,7 @@
     "@sitesense/keyword-brain": "workspace:*",
     "@sitesense/policies": "workspace:*",
     "@sitesense/rank-sense": "workspace:*",
+    "@sitesense/renderer": "workspace:*",
     "@sitesense/site-audit": "workspace:*",
     "next": "^16.5.3",
     "react": "^19.3.1",

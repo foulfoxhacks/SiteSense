@@ -371,3 +371,22 @@ export async function removeSearchConsoleAction(formData: FormData) {
   revalidatePath(GSC_PAGE);
   revalidatePath("/app/settings/integrations");
 }
+
+/** Turns JavaScript rendering on or off for a website and sets its per-crawl page cap. */
+export async function updateRenderingAction(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const s = await guard("project.write");
+    const d = await db();
+    const site = await repo.getWebsite(d, s.workspace.id, String(formData.get("websiteId") ?? ""));
+    if (!site) return { error: "Website not found." };
+    const renderJs = formData.get("renderJs") === "on";
+    const renderMaxPages = Number(formData.get("renderMaxPages"));
+    if (!Number.isInteger(renderMaxPages) || renderMaxPages < 1 || renderMaxPages > 500) return { error: "Pages to render must be a whole number from 1 to 500." };
+    await repo.updateWebsite(d, s.workspace.id, site.id, { renderJs, renderMaxPages });
+    await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "website.rendering", target: site.id, data: { renderJs, renderMaxPages } });
+    revalidatePath(`/app/websites/${site.id}`);
+    return { ok: renderJs ? `JavaScript rendering is on for up to ${renderMaxPages} pages per crawl.` : "JavaScript rendering is off." };
+  } catch (e) {
+    return fail(e);
+  }
+}

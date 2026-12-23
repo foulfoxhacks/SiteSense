@@ -5,7 +5,8 @@
  * sitemap discovery, URL normalization, redirect-chain tracking, SSRF checks on
  * every hop, crawl budgets, per-host rate limiting, bounded concurrency,
  * bounded retries, conditional (incremental) requests, checkpoint/resume, and
- * cancellation. JavaScript rendering is NOT performed by this module (see docs/known-limitations.md).
+ * cancellation. JavaScript rendering is optional and supplied by the caller (`render`, see
+ * @sitesense/renderer): this module stays free of browser code.
  */
 import { normalizeUrl, safeFetch, sameSite, UnsafeUrlError, type SafeFetchHop } from "@sitesense/core";
 import { crawlDelay, isAllowed, parseRobots, type Robots } from "./robots";
@@ -50,6 +51,29 @@ export interface CrawlOptions {
   onCheckpoint?: (cp: CrawlCheckpoint) => void | Promise<void>;
   /** Pages between checkpoints. */
   checkpointEvery?: number;
+  /**
+   * Optional JavaScript rendering: HTML pages (up to maxPages per crawl run) are passed through
+   * render() and parsed from the rendered DOM. When rendering fails the fetched HTML is used.
+   */
+  render?: { render: (url: string, html: string) => Promise<PageRenderResult>; maxPages: number };
+}
+
+export interface PageRenderResult {
+  html: string;
+  ms: number;
+  requests: number;
+  blocked: Array<{ url: string; reason: string }>;
+  truncated: boolean;
+  error: string | null;
+}
+
+/** How a page was rendered (stored with the page). */
+export interface PageRendering {
+  ms: number;
+  requests: number;
+  blocked: Array<{ url: string; reason: string }>;
+  truncated: boolean;
+  error: string | null;
 }
 
 export interface CrawlPage {
@@ -71,6 +95,8 @@ export interface CrawlPage {
   blockedByRobots: boolean;
   error: string | null;
   extract: PageExtract | null;
+  /** Set when the page went through JavaScript rendering. */
+  rendering?: PageRendering;
 }
 
 export interface CrawlLink {
@@ -98,6 +124,8 @@ export interface CrawlResult {
   links: CrawlLink[];
   external: ExternalCheck[];
   stoppedReason: "complete" | "budget" | "cancelled";
+  /** Pages passed through JavaScript rendering in this run, and how many of those failed. */
+  rendered: { pages: number; failed: number };
   startedAt: string;
   finishedAt: string;
 }
@@ -209,6 +237,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   let pagesDone = opts.resume?.pagesDone ?? 0;
   let nextSlot = 0;
   let stoppedReason: CrawlResult["stoppedReason"] = "complete";
+  const rendered = { pages: 0, failed: 0 };
 
   const checkpoint = async () => {
     await opts.onCheckpoint?.({ frontier: [...frontier], visited: [...visited], pagesDone });
@@ -258,7 +287,15 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
         if (page.contentType?.includes("html") && r.hops.length === 0 && r.response.status < 300) {
           const html = await readCapped(r.response);
           page.bytes = Buffer.byteLength(html);
-          page.extract = extractPage(html, page.finalUrl);
+          let source = html;
+          if (opts.render && rendered.pages < opts.render.maxPages && !opts.signal?.aborted) {
+            rendered.pages++;
+            const out = await opts.render.render(page.finalUrl, html).catch((e: Error) => ({ html, ms: 0, requests: 0, blocked: [], truncated: false, error: e.message } as PageRenderResult));
+            page.rendering = { ms: out.ms, requests: out.requests, blocked: out.blocked.slice(0, 20), truncated: out.truncated, error: out.error };
+            if (out.error) rendered.failed++;
+            else source = out.html;
+          }
+          page.extract = extractPage(source, page.finalUrl);
         } else {
           await r.response.body?.cancel();
         }
@@ -350,7 +387,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
     }
   }
 
-  return { startUrl: start, origin, robots, robotsStatus, sitemapUrls, sitemapErrors, pages, links, external, stoppedReason, startedAt, finishedAt: new Date().toISOString() };
+  return { startUrl: start, origin, robots, robotsStatus, sitemapUrls, sitemapErrors, pages, links, external, stoppedReason, rendered, startedAt, finishedAt: new Date().toISOString() };
 }
 
 /** Shortest link-path depth from the start URL for every reached URL. */

@@ -10,7 +10,7 @@ States:
 | Area | Capability | State | Notes |
 |---|---|---|---|
 | Crawling | Scout crawler | working | robots.txt (RFC 9309), sitemaps and indexes, normalisation, redirect chains, budgets, per-host rate limits, retries, checkpoint/resume, conditional requests, SSRF checks on every hop. |
-| Crawling | JavaScript rendering | not built | HTML only; Playwright is not wired in. |
+| Crawling | JavaScript rendering | partial | Optional per website; headless Chromium via Playwright when installed (`docs/rendering.md`). First N pages per crawl rendered (default 50, `render_pages` budget). All browser requests go through the SSRF guard; navigations away, WebSockets and service workers refused; images/media/fonts skipped; per-page caps. Competitor crawls not rendered. Without Chromium: crawls run unrendered and say so. Tested against local fixture sites only. |
 | Audit | Technical SEO audit | working | About 65 checks with evidence, including canonical chains/loops/targets, noindex from meta and X-Robots-Tag, and hreflang codes, reciprocity and targets; new/persisting/resolved across crawls. See [audit-checks.md](audit-checks.md). |
 | Audit | Lab performance and Core Web Vitals | not built | Only HTML-derived indicators. No Lighthouse and no field data. |
 | Audit | Schema.org validation | partial | JSON-LD only: parse errors, `@context`, `@type` against a built-in list of about 850 schema.org types, Google's required and recommended properties for 15 rich result types, ISO 8601 dates, breadcrumb positions. No microdata/RDFa, full vocabulary or value-type checks. |

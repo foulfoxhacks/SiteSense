@@ -40,3 +40,9 @@ Per-website crawl settings (page budget, depth, delay, recrawl interval, private
 6. Start SiteSense and send a test webhook or email. Keep the old key until that works; with the backup from step 2 and the old key you can go back.
 
 If the current key is lost, the stored credentials cannot be recovered: remove those webhooks and email connections and add them again.
+
+## JavaScript rendering
+
+| Variable | Meaning |
+| --- | --- |
+| `PLAYWRIGHT_BROWSERS_PATH` | Folder where Playwright's Chromium is installed. Set the same value for installing, the web app and workers. See [rendering.md](rendering.md). |

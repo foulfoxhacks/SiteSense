@@ -4,7 +4,7 @@
  * validated input, subject to the policy engine.
  */
 import { createHash } from "node:crypto";
-import { crawl, robotsDirectives, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
+import { crawl, DEFAULT_USER_AGENT, robotsDirectives, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
 import { runAudit } from "@sitesense/site-audit";
 import { analyzeDuplicates } from "@sitesense/duplicate-sense";
 import * as repo from "@sitesense/database";
@@ -12,7 +12,10 @@ import type { Db } from "@sitesense/database";
 import type { BudgetKind, Risk } from "@sitesense/policies";
 import { crawlCompetitor, recordWebsiteBacklinks } from "./competitor-ops";
 import { syncSearchConsole } from "./gsc-ops";
-import { sameSite } from "@sitesense/core";
+import { createLogger, sameSite } from "@sitesense/core";
+import { createRenderer, RendererUnavailableError, type Renderer } from "@sitesense/renderer";
+
+const log = createLogger({ component: "crawl" });
 
 export interface OpContext {
   db: Db;
@@ -53,7 +56,8 @@ export async function loadCrawlResult(db: Db, workspaceId: string, crawlId: stri
   return {
     startUrl: c.startUrl, origin: new URL(c.startUrl).origin, robots: (c.robotsTxt as CrawlResult["robots"]) ?? null, robotsStatus: c.robotsStatus,
     sitemapUrls: c.sitemapUrls, sitemapErrors: c.sitemapErrors, pages, links, external,
-    stoppedReason: (c.stoppedReason as CrawlResult["stoppedReason"]) ?? "complete", startedAt: c.startedAt?.toISOString() ?? "", finishedAt: c.finishedAt?.toISOString() ?? "",
+    stoppedReason: (c.stoppedReason as CrawlResult["stoppedReason"]) ?? "complete",
+    rendered: { pages: pages.filter((p) => p.rendering).length, failed: pages.filter((p) => p.rendering?.error).length }, startedAt: c.startedAt?.toISOString() ?? "", finishedAt: c.finishedAt?.toISOString() ?? "",
   };
 }
 
@@ -101,7 +105,7 @@ export const crawlWebsite: Operation<{ websiteId: string }, { crawlId: string; p
   },
   cost: async (db, ws, input) => {
     const w = await repo.getWebsite(db, ws, input.websiteId);
-    return { crawl_pages: w?.crawlMaxPages ?? 0 };
+    return { crawl_pages: w?.crawlMaxPages ?? 0, ...(w?.renderJs ? { render_pages: Math.min(w.renderMaxPages, w.crawlMaxPages) } : {}) };
   },
   targets: (i) => [`website:${i.websiteId}`],
   async run(ctx, input) {
@@ -127,8 +131,22 @@ export const crawlWebsite: Operation<{ websiteId: string }, { crawlId: string; p
         buffer = [];
         await repo.insertPages(db, b.map((p) => pageRow(workspaceId, id, p)));
       };
+      // Optional JavaScript rendering. Without Chromium the crawl still runs, parsing pages as fetched.
+      let renderer: Renderer | null = null;
+      let rendering: { requested: true; available: boolean; reason?: string; rendered: number; failed: number } | null = null;
+      if (site.renderJs) {
+        try {
+          renderer = await createRenderer({ allowPrivateNetwork: site.allowPrivateNetwork, userAgent: DEFAULT_USER_AGENT });
+          rendering = { requested: true, available: true, rendered: 0, failed: 0 };
+        } catch (e) {
+          const reason = e instanceof RendererUnavailableError ? e.message : (e as Error).message;
+          log.warn("render.unavailable", { websiteId: site.id, reason });
+          rendering = { requested: true, available: false, reason, rendered: 0, failed: 0 };
+        }
+      }
       try {
         const res = await crawl({
+          render: renderer ? { render: (url, html) => renderer!.render(url, html), maxPages: Math.min(site.renderMaxPages, site.crawlMaxPages) } : undefined,
           startUrl: site.url,
           maxPages: site.crawlMaxPages,
           maxDepth: site.crawlMaxDepth,
@@ -163,15 +181,23 @@ export const crawlWebsite: Operation<{ websiteId: string }, { crawlId: string; p
         await repo.insertLinks(db, linkRows);
         await recordWebsiteBacklinks(db, workspaceId, site, id, pagesSoFar);
         await repo.consumeBudget(db, workspaceId, "crawl_pages", Math.min(pagesSoFar.length, site.crawlMaxPages));
+        if (rendering) {
+          rendering.rendered = pagesSoFar.filter((p) => p.rendering).length;
+          rendering.failed = pagesSoFar.filter((p) => p.rendering?.error).length;
+          if (res.rendered.pages) await repo.consumeBudget(db, workspaceId, "render_pages", res.rendered.pages);
+        }
         await repo.updateCrawl(db, workspaceId, id, {
+          rendering,
           status: "succeeded", stoppedReason: res.stoppedReason, pagesCrawled: pagesSoFar.length, robotsStatus: res.robotsStatus, robotsTxt: res.robots,
           sitemapUrls: res.sitemapUrls, sitemapErrors: res.sitemapErrors, finishedAt: new Date(), checkpoint: { external: res.external },
         });
       } catch (e) {
         await flush().catch(() => undefined);
         const msg = (e as Error).message;
-        if (msg !== "Crawl cancelled") await repo.updateCrawl(db, workspaceId, id, { status: "failed", error: msg });
+        if (msg !== "Crawl cancelled") await repo.updateCrawl(db, workspaceId, id, { status: "failed", error: msg, rendering });
         throw e;
+      } finally {
+        await renderer?.close().catch(() => undefined);
       }
     }
     const analysis = await analyzeCrawl(db, workspaceId, id);

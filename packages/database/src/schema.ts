@@ -73,6 +73,10 @@ export const websites = pgTable("websites", {
   crawlMaxDepth: integer("crawl_max_depth").notNull().default(10),
   crawlDelayMs: integer("crawl_delay_ms").notNull().default(500),
   recrawlIntervalHours: integer("recrawl_interval_hours"),
+  /** Optional JavaScript rendering with headless Chromium (off by default; needs Chromium installed). */
+  renderJs: boolean("render_js").notNull().default(false),
+  /** Most pages rendered per crawl; the rest are parsed as fetched. */
+  renderMaxPages: integer("render_max_pages").notNull().default(50),
   createdAt: createdAt(),
 }, (t) => [index("websites_ws").on(t.workspaceId), uniqueIndex("websites_project_url_uq").on(t.projectId, t.url)]);
 
@@ -128,7 +132,7 @@ export const policyRules = pgTable("policy_rules", {
 export const resourceBudgets = pgTable("resource_budgets", {
   id: id(),
   workspaceId: ws(),
-  kind: text("kind", { enum: ["crawl_pages", "ai_tokens", "api_calls", "publish_posts", "experiments"] }).notNull(),
+  kind: text("kind", { enum: ["crawl_pages", "ai_tokens", "api_calls", "publish_posts", "experiments", "render_pages"] }).notNull(),
   period: text("period", { enum: ["day", "month"] }).notNull().default("day"),
   limit: integer("limit").notNull(),
   used: integer("used").notNull().default(0),
@@ -149,6 +153,8 @@ export const crawls = pgTable("crawls", {
   sitemapUrls: jsonb("sitemap_urls").$type<string[]>().notNull().default([]),
   sitemapErrors: jsonb("sitemap_errors").$type<string[]>().notNull().default([]),
   checkpoint: jsonb("checkpoint"),
+  /** JavaScript rendering for this crawl: { requested, available, reason?, rendered, failed }. Null when not requested. */
+  rendering: jsonb("rendering"),
   error: text("error"),
   startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),

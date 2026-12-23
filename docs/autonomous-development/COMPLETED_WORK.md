@@ -2,6 +2,30 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 17 (2026-12-23): JavaScript rendering with Playwright (Phase B item 8)
+
+- New package `@sitesense/renderer`, built on `playwright-core` 1.66.1 and Chrome Headless Shell 161.0.8219.4. It was installed with Playwright's own installer (user approval of 2026-12-23).
+  - `createRenderer` and `rendererStatus`.
+  - Every browser request is intercepted. The document is served from the fetched HTML. Other requests go through `safeFetch`, the SSRF guard.
+  - Navigations away get a 204 and are refused. WebSockets are closed. Service workers, downloads and dialogs are blocked or dismissed.
+  - Images, media and fonts are skipped.
+  - Each page has its own context and caps of 60 requests, 8 MB and 15 s.
+- Crawler: an optional `render` hook with a per-run page cap. `CrawlPage.rendering` stores the time, requests, cap flag and refused requests; `CrawlResult.rendered` counts the rendered pages.
+- `crawl.website`:
+  - renders when the website opts in;
+  - costs and consumes the new `render_pages` budget;
+  - records `crawls.rendering`;
+  - crawls normally when Chromium is missing.
+- Schema migration 0010:
+  - `websites.render_js` and `render_max_pages`;
+  - `crawls.rendering`;
+  - a `render_pages` budget backfill for existing workspaces.
+- UI: a JavaScript rendering panel on the website page showing availability, a controlled form for the switch and the page cap, and a "Rendered" column in the crawl history.
+- CI: Chromium is cached and installed in the PostgreSQL 17 job (`SITESENSE_TEST_RENDER=1`). The PostgreSQL 16 job tests the "unavailable" path.
+- Docker: optional `SITESENSE_RENDERING=1` build argument; no browser by default.
+- Bug found by test: aborting a refused navigation replaced the DOM with Chromium's error page. Fixed by answering with 204.
+- Docs: docs/rendering.md, install.md, configuration.md, capabilities, TD-16, S-19.
+
 ## Cycle 16 (2026-12-23): RankSense from Search Console positions (Phase B item 13)
 
 - New pure package `@sitesense/rank-sense`: `positionHistory`, `movementWindows` and `detectMovements`.

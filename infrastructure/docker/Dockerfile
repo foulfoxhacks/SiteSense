@@ -21,6 +21,16 @@ RUN corepack enable \
  && mkdir -p /var/lib/sitesense && chown sitesense:sitesense /var/lib/sitesense
 WORKDIR /app
 COPY --from=build --chown=root:root /app /app
+# Optional JavaScript rendering. Off by default, so the image stays small and has no browser:
+# rendering then reports "not installed" and crawls parse pages as fetched. To include Chromium
+# (headless shell, about 140 MB download plus system libraries):
+#   docker build --build-arg SITESENSE_RENDERING=1 -f infrastructure/docker/Dockerfile -t sitesense .
+ARG SITESENSE_RENDERING=0
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/sitesense-pw-browsers
+RUN if [ "$SITESENSE_RENDERING" = "1" ]; then \
+      cd /app/packages/renderer && node node_modules/playwright-core/cli.js install --with-deps --only-shell chromium \
+      && rm -rf /var/lib/apt/lists/*; \
+    fi
 # Next.js writes its cache under .next at runtime; everything else stays read-only to the app user.
 RUN chown -R sitesense:sitesense /app/apps/web/.next
 USER sitesense

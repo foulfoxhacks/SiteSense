@@ -19,7 +19,7 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 
 ## Phase B: Core intelligence (current)
 
-8. JavaScript rendering (Playwright, optional per site, budgeted, SSRF-guarded). The Chromium download was approved by the user on 2026-12-23; scheduled after items 9–13.
+8. Done: JavaScript rendering (Playwright headless Chromium, optional per website, `render_pages` budget and per-crawl cap, every browser request through the SSRF guard, navigations/WebSockets/service workers refused, per-page caps; crawls run unrendered when Chromium is missing). Verified against local fixture sites locally and in CI (cycle 17).
 9. Done: SiteAudit expansion: schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, sitemap canonicalization, hreflang code/target/duplicate/self checks, `robots none` and scoped X-Robots-Tag handling (cycle 12).
 10. Done (verified against a mock; real Google verification needs an OAuth client): Search Console integration: OAuth 2.0 + PKCE provider with encrypted refresh tokens, refresh, revoke and health; `gsc.sync` on the fabric with pacing, request cap and a per-connection rate quota; rows stored with provenance observed / Google Search Console (cycle 14).
 11. Done (verified against a mock; real Google verification needs an OAuth client): KeywordBrain from stored Search Console rows: per-query and per-page metrics with impression-weighted position, period comparison only over fully synced periods, striking distance, competing pages; no invented volumes (cycle 15).

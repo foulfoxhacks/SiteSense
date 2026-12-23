@@ -21,6 +21,7 @@ export const DEFAULT_BUDGETS: Array<{ kind: BudgetKind; limit: number }> = [
   { kind: "api_calls", limit: 10000 },
   { kind: "publish_posts", limit: 0 },
   { kind: "experiments", limit: 2 },
+  { kind: "render_pages", limit: 1000 },
 ];
 
 export async function bootstrap(db: Db, input: { organization: string; workspace: string; email: string; name: string; password: string }) {
@@ -148,7 +149,7 @@ export async function listProjects(db: Db, workspaceId: string) {
   return db.select().from(t.projects).where(eq(t.projects.workspaceId, workspaceId)).orderBy(asc(t.projects.name));
 }
 
-export async function createWebsite(db: Db, workspaceId: string, input: { projectId: string; url: string; allowPrivateNetwork?: boolean; crawlMaxPages?: number; crawlMaxDepth?: number; crawlDelayMs?: number; recrawlIntervalHours?: number | null }) {
+export async function createWebsite(db: Db, workspaceId: string, input: { projectId: string; url: string; allowPrivateNetwork?: boolean; renderJs?: boolean; renderMaxPages?: number; crawlMaxPages?: number; crawlMaxDepth?: number; crawlDelayMs?: number; recrawlIntervalHours?: number | null }) {
   const [proj] = await db.select().from(t.projects).where(and(eq(t.projects.id, input.projectId), eq(t.projects.workspaceId, workspaceId)));
   if (!proj) throw new Error("Project not found in this workspace");
   const [w] = await db.insert(t.websites).values({ workspaceId, ...input }).returning();
@@ -169,7 +170,7 @@ export async function findWebsiteByUrl(db: Db, workspaceId: string, url: string)
   return w ?? null;
 }
 
-export async function updateWebsite(db: Db, workspaceId: string, id: string, patch: Partial<Pick<typeof t.websites.$inferInsert, "crawlMaxPages" | "crawlMaxDepth" | "crawlDelayMs" | "allowPrivateNetwork" | "recrawlIntervalHours">>) {
+export async function updateWebsite(db: Db, workspaceId: string, id: string, patch: Partial<Pick<typeof t.websites.$inferInsert, "crawlMaxPages" | "crawlMaxDepth" | "crawlDelayMs" | "allowPrivateNetwork" | "recrawlIntervalHours" | "renderJs" | "renderMaxPages">>) {
   await db.update(t.websites).set(patch).where(and(eq(t.websites.workspaceId, workspaceId), eq(t.websites.id, id)));
 }
 
