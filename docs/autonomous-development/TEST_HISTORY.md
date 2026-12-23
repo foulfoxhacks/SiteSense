@@ -15,7 +15,7 @@ DATABASE_URL=postgres://... pnpm tsx scripts/e2e-multiworker.ts --url http://127
 | Date | Commit / branch | PGlite | PostgreSQL | tsc | Web build | Notes |
 |---|---|---|---|---|---|---|
 | 2026-12-23 | baseline 74e5ec7 | 52/52 | not run | clean | ok | |
-| 2026-12-23 | dev/adp, cycle 6 (API tests) | 90/90 | 90/90 (17.12) | clean | ok | mutation checks: scope check removed → 2 failures; old routes → parameter test fails; CI: see commit |
+| 2026-12-23 | dev/adp, cycle 6 (API tests) | 90/90 | 90/90 (17.12) | clean | ok | mutation checks: scope check removed → 2 failures; old routes → parameter test fails; CI run 51289280951 on ab3d93a green (PG16, PG17, PGlite, container) |
 | 2026-12-23 | cf0c249, cycle 5 (integration contract) | 76/76 | 76/76 (17.12) | clean | ok | browser check of Integrations (health checks, revoke via Webhooks page, 320px); CI run 51287731852 on cf0c249 green (PG16, PG17, PGlite, container) |
 | 2026-12-23 | 991e2a9, cycle 4b (restore fix) | 72/72 | 72/72 (17.12) | clean | not rerun (no web changes) | CI run 51275453614 on 9838bf6: container job passed; PG17 passed; PG16 exposed the restore race. CI run 51280772783 on 991e2a9: all jobs green (PG16, PG17, PGlite, container) |
 | 2026-12-23 | 9838bf6, cycle 4 (webhooks) | 71/71 | 71/71 (17.12) | clean | ok | browser check of Settings → Webhooks; test delivery received by a local receiver through the supervisor's worker |
