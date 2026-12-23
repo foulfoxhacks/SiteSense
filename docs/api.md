@@ -12,6 +12,7 @@ The same API keys also work for the MCP endpoint at `/api/mcp`; see [mcp.md](mcp
 | GET | `/crawls` | `audit.read` | Crawls, newest first. |
 | GET | `/crawls/{id}/findings` | `audit.read` | Findings. Filters: `severity`, `state`. Add `format=csv` for CSV. |
 | GET | `/crawls/{id}/sitemap.xml` | `audit.read` | XML sitemap of indexable 200 pages from the crawl. |
+| GET | `/plugins` | `integration.manage` | Instance-wide: each process's plugin decisions (trusted, isolated, refused, and why), integrity, capabilities and isolated-plugin health. No file paths. See [plugins.md](plugins.md#health). |
 | GET | `/api/health` | none | Health of the database, queue and worker. |
 
 Status codes:

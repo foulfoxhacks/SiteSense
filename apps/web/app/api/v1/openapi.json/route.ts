@@ -25,6 +25,7 @@ const spec = {
       post: { summary: "Propose a website change", description: "Scope: project.write. Body: { websiteId, ops: [typed operations], findings?, title? }. The change is planned and stored with its exact diff; it is applied only after an owner or admin approves it in the app (or an explicit policy rule allows it). API keys cannot approve.", responses: { "201": resp("Planned remediation"), "200": resp("An identical open remediation already exists"), ...errs } },
     },
     "/remediations/{id}": { get: { summary: "Website change with its diff and approvals", description: "Scope: audit.read", parameters: [idParam("id")], responses: { "200": resp("Remediation"), ...errs } } },
+    "/plugins": { get: { summary: "Plugins as loaded by each SiteSense process", description: "Scope: integration.manage. Instance-wide: mode (trusted, isolated, refused), the decision and its reason, integrity, granted and denied capabilities, checks, and for isolated plugins their health (runs, crashes, timeouts, limit kills, protocol violations, disabled).", responses: { "200": resp("Plugin reports"), ...errs } } },
     "/actions/{id}": { get: { summary: "AutoPilot action with event history", description: "Scope: project.read", parameters: [idParam("id")], responses: { "200": resp("Action"), ...errs } } },
   },
 };

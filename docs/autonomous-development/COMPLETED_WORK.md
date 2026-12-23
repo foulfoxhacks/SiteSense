@@ -2,6 +2,14 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 32 (2026-12-23): plugin decisions and health in the app and API, signing CLI, worker end to end (Phase E2)
+
+- **Persisted status**: new table `plugin_status` (migration 0017; excluded from backups as runtime state) with one row per process and plugin: mode (trusted, isolated, refused), decision and reason, integrity, capabilities, checks, and isolated-plugin health. `reportPluginStatus` replaces a process's rows in one transaction and prunes rows older than a week. `startPluginStatusReporting` (`@sitesense/autopilot`) writes at start and at most once a second after a health change (`onPluginHealthChange` in `@sitesense/plugins`); workers clear their rows on graceful stop; the web process reports as `web-<host>-<pid>`.
+- **App**: Health & recovery shows a Plugins panel to administrators only (process, mode, health counters, disabled reason, decision, Node.js network mode of this web process). **API**: `GET /api/v1/plugins` with `integration.manage` (instance-wide), without server paths; in openapi.json and docs/api.md.
+- **CLI**: `sitesense plugins keygen --out <file>` (mode 600, refuses to overwrite, private key never printed), `sign <dir> --key <file>`, `verify <dir>` (policy's trusted keys; exit 1 unless signed), `hash <dir>`, `list [--json]`.
+- **Tests**: `tests/plugins-cli.test.ts` (2: keygen/sign/verify/hash/list then a changed file refused; invalid policy refused), a reporting test in `tests/plugins.test.ts`, a `/plugins` test in `apps/web/test/api.test.ts` (scope, path stripping, replacement; also in the per-endpoint scope test), and a worker-process test in `tests/fabric-processes.test.ts` (PostgreSQL: the example plugin isolated in a worker, a real crawl via AutoPilot, its finding stored with the built-in ones, decision and health reported, rows removed on graceful stop on Linux).
+- **CI for cycle 31**: run 51456768605, all seven jobs green; the escape tests passed on Linux with Node.js 22.24, 24.24 and 26.15.
+
 ## Cycle 31 (2026-12-23): plugin isolation (Phase E2)
 
 - **Untrusted by default, isolated.** `@sitesense/plugins` now decides per plugin folder: trusted (in-process, the cycle 26 behaviour, only when the policy marks it trusted and pins its hash or it is signed by a trusted key), isolated, or refused, and records the decision with its reason (log and `listLoadedPlugins()`). New files: `policy.ts` (policy file `SITESENSE_PLUGIN_POLICY`, manifest `sitesense-plugin.json`, capabilities), `integrity.ts` (file hashes, ed25519 sign/verify, key ids), `isolated.ts` (child process host, limits, health, `net.fetch` proxy, behavioural support probe), `runner-source.ts` (the child's runner), `protocol.ts` (message and finding validation).

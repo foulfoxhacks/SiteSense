@@ -13,7 +13,7 @@ import * as repo from "@sitesense/database";
 import { approve, propose, runOnce, scoreFinding, TERMINAL } from "@sitesense/autopilot";
 import { toCsv } from "./csv";
 import { startStdioServer } from "@sitesense/mcp";
-import { ensurePluginsLoaded } from "@sitesense/plugins";
+import { ensurePluginsLoaded, generateSigningKey, hashPluginFiles, isolationSupport, loadPlugins, loadPolicy, readManifest, SIGNATURE_FILE, signPlugin, treeHash, unloadPlugins, verifyPlugin } from "@sitesense/plugins";
 
 type Flags = Record<string, string | boolean>;
 function parseArgs(argv: string[]): { cmd: string; args: string[]; flags: Flags } {
@@ -45,6 +45,7 @@ const HELP: Record<string, string> = {
   backup: "sitesense backup <file>\n  Writes a logical backup (gzip JSON lines, all tables, with schema version). Works for embedded and PostgreSQL databases; stop SiteSense first when using the embedded database.",
   secrets: "sitesense secrets rotate [--dry-run] [--write-env] | secrets generate\n  rotate: re-encrypts every stored credential from SITESENSE_SECRET_KEY to SITESENSE_NEW_SECRET_KEY in one transaction (stop SiteSense first). --dry-run only checks that everything decrypts. --write-env then replaces SITESENSE_SECRET_KEY in ./.env. generate: prints a new random key.",
   mcp: "sitesense mcp\n  Runs the MCP server on stdio for one API key (SITESENSE_API_KEY). Tools are limited to the key's scopes; every call is audited; no tool can approve anything. With the embedded database, stop SiteSense first or use the HTTP endpoint /api/mcp instead.",
+  plugins: "sitesense plugins list | keygen --out <private key file> | sign <dir> --key <private key file> | verify <dir> | hash <dir>\n  list: how each plugin in SITESENSE_PLUGIN_DIR would load under SITESENSE_PLUGIN_POLICY (trusted, isolated or refused, and why). keygen: writes a new ed25519 private key (mode 600) and prints its public key for the policy's trustedKeys. sign: writes sitesense-plugin.sig.json over every file of the plugin. verify: checks a plugin against the policy's trusted keys. hash: prints the tree hash to pin as plugins.<name>.sha256.",
   restore: "sitesense restore <file> [--force]\n  Restores a backup into an empty database (or replaces contents with --force). Refuses backups from a different schema version.",
 };
 
@@ -419,6 +420,63 @@ async function cmdSecrets(args: string[], flags: Flags) {
   });
 }
 
+async function cmdPlugins(args: string[], flags: Flags) {
+  const [sub, dir] = args;
+  const needDir = () => dir ?? die(`Usage: sitesense plugins ${sub} <plugin folder>`);
+  switch (sub) {
+    case "keygen": {
+      const file = typeof flags.out === "string" ? resolve(flags.out) : die("Usage: sitesense plugins keygen --out <private key file>");
+      if (existsSync(file)) die(`${file} exists; choose another file (keys are never overwritten).`);
+      const k = generateSigningKey();
+      writeFileSync(file, k.privateKeyPem, { mode: 0o600, flag: "wx" });
+      out(`Private key written to ${file} (keep it secret; it is not printed).`);
+      out(`Public key (add to trustedKeys in the plugin policy): ${k.publicKey}`);
+      return out(`Key id: ${k.keyId}`);
+    }
+    case "sign": {
+      const d = resolve(needDir());
+      const keyFile = typeof flags.key === "string" ? flags.key : die("Usage: sitesense plugins sign <dir> --key <private key file>");
+      const m = await readManifest(d).catch((e: Error) => die(e.message));
+      if (!m) die("The plugin has no sitesense-plugin.json; its name and version are signed from there.");
+      const sig = await signPlugin(d, { name: m!.name, version: m!.version }, readFileSync(keyFile, "utf8")).catch((e: Error) => die(e.message));
+      writeFileSync(resolve(d, SIGNATURE_FILE), JSON.stringify(sig, null, 2) + "\n");
+      out(`Signed ${m!.name} ${m!.version}: ${Object.keys(sig.signed.files).length} file(s), key ${sig.keyId}, tree hash ${treeHash(sig.signed.files)}.`);
+      return out(`Wrote ${resolve(d, SIGNATURE_FILE)}. Any later change to the folder invalidates it.`);
+    }
+    case "verify": {
+      const d = resolve(needDir());
+      const policy = await loadPolicy().catch((e: Error) => die(`plugin policy: ${e.message}`));
+      const m = await readManifest(d).catch(() => null);
+      const r = await verifyPlugin(d, policy.trustedKeys, m ? { name: m.name } : undefined);
+      out(`${r.status}: ${r.reason}`);
+      out(`tree hash: ${r.treeHash ?? "unavailable"}`);
+      if (r.status !== "signed") process.exitCode = 1;
+      return;
+    }
+    case "hash": {
+      const d = resolve(needDir());
+      return out(treeHash(await hashPluginFiles(d).catch((e: Error) => die(e.message))));
+    }
+    case "list": {
+      const root = process.env.SITESENSE_PLUGIN_DIR ?? die("SITESENSE_PLUGIN_DIR is not set.");
+      const policy = await loadPolicy().catch((e: Error) => die(`plugin policy: ${e.message}`));
+      const sup = isolationSupport();
+      out(`Node.js ${sup.node}: permission model ${sup.permissionFlag ? "yes" : "no"}, network denied natively ${sup.nativeNetworkDenial ? "yes" : "no"}. Policy: ${policy.source}.`);
+      const list = await loadPlugins(root, { policy });
+      unloadPlugins();
+      if (flags.json) return out(JSON.stringify(list, null, 2));
+      for (const p of list) {
+        out(`${p.name} ${p.version}: ${p.decision ?? p.error}`);
+        if (p.integrity) out(`  integrity: ${p.integrity.status}${p.integrity.keyId ? ` (key ${p.integrity.keyId})` : ""}, tree hash ${p.integrity.treeHash ?? "?"}`);
+        if (p.checks.length) out(`  checks: ${p.checks.join(", ")}`);
+      }
+      return;
+    }
+    default:
+      die(HELP.plugins!);
+  }
+}
+
 async function cmdBackup(args: string[]) {
   const file = args[0] ?? die("Usage: sitesense backup <file>");
   await withDb(async (h) => {
@@ -490,6 +548,7 @@ async function main() {
     case "backup": return cmdBackup(args);
     case "restore": return cmdRestore(args, flags);
     case "mcp": return cmdMcp();
+    case "plugins": return cmdPlugins(args, flags);
     default: die(`Unknown command '${cmd}'. Run: sitesense help`);
   }
 }

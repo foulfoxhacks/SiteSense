@@ -21,7 +21,7 @@ export const BACKUP_TABLES = [
 ] as const;
 
 /** Tables deliberately left out of backups: runtime state that is rebuilt when processes start. */
-export const BACKUP_EXCLUDED = ["workers", "leases", "integration_health", "rate_limits", "job_claims", "oauth_states"] as const;
+export const BACKUP_EXCLUDED = ["workers", "leases", "integration_health", "rate_limits", "job_claims", "oauth_states", "plugin_status"] as const;
 
 const FORMAT = "sitesense-backup/1";
 

@@ -13,22 +13,26 @@
  *     worker holds the reclaimed job. Its fenced write and its completion are both refused.
  *  4. Email (cycle 30): a notification is emailed by a worker process, over STARTTLS with sign-in,
  *     to a local SMTP sink. Only the sink on 127.0.0.1 receives mail; nothing leaves the machine.
+ *  5. Plugins (cycle 32): a worker process loads the example plugin isolated (its own child process),
+ *     crawls a local fixture site through AutoPilot, stores the plugin's finding with the built-in
+ *     ones, and reports the decision and health in plugin_status; on stop it removes its report.
  *
  * PostgreSQL only (PGlite is single-process).
  */
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { sql } from "drizzle-orm";
 import * as repo from "@sitesense/database";
-import { SCHEDULER_LEASE } from "@sitesense/autopilot";
+import { propose, SCHEDULER_LEASE } from "@sitesense/autopilot";
+import { startStaticServer } from "@sitesense/adapters";
 import { connectProvider } from "@sitesense/integrations";
 import { startSmtpSink, sinkBody, sinkHeader } from "./fixtures/smtp-sink";
 import { TEST_TLS_CERT } from "./fixtures/test-tls";
-import { removeDir } from "./fixtures/projects";
+import { copyProject, removeDir } from "./fixtures/projects";
 import { freshDb, seedWorkspace, TEST_PG_URL } from "./helpers";
 
 const ROOT = resolve(import.meta.dirname, "..");
@@ -283,4 +287,48 @@ describe.skipIf(!TEST_PG_URL)("Execution Fabric with worker processes on Postgre
       await h.close();
     }
   }, 120_000);
+
+  it("a worker process runs an isolated plugin on a real crawl and reports its decision and health", async () => {
+    const base = mkdtempSync(join(dataDir, "plugin-"));
+    const pluginDir = join(base, "plugins");
+    cpSync(join(ROOT, "examples/plugins/placeholder-text"), join(pluginDir, "placeholder-text"), { recursive: true });
+    const policyFile = join(base, "policy.json");
+    // Unsigned example, allowed explicitly; CI's Node.js 22 needs the weaker network mode to run it isolated.
+    writeFileSync(policyFile, JSON.stringify({ allowUnsigned: true, allowWeakNetworkIsolation: true }));
+    const site = await copyProject("static-site", base);
+    const about = join(site, "about.html");
+    writeFileSync(about, readFileSync(about, "utf8").replace("<head>", "<head><title>Lorem ipsum</title>"));
+    writeFileSync(join(site, "robots.txt"), "User-agent: *\nAllow: /\n");
+    const server = await startStaticServer(site);
+    const h = await freshDb();
+    try {
+      const s = await seedWorkspace(h);
+      const w = await repo.createWebsite(h.db, s.workspace.id, { projectId: s.project.id, url: `${server.url}/`, allowPrivateNetwork: true, crawlDelayMs: 0 });
+      const worker = await startWorker(h.url, "plugger", { leaseMs: 15_000, env: { SITESENSE_PLUGIN_DIR: pluginDir, SITESENSE_PLUGIN_POLICY: policyFile } });
+      const report = await waitFor("plugin report", async () => (await repo.listPluginStatus(h.db)).find((r) => r.processId === "plugger"), 30_000);
+      expect(report).toMatchObject({ name: "placeholder-text", processKind: "worker", mode: "isolated" });
+      expect(report.decision).toMatch(/^isolated \(own process, permission model/);
+      const a = await propose(h.db, { workspaceId: s.workspace.id, operation: "crawl.website", input: { websiteId: w.id }, trigger: "user", principal: { kind: "user", id: s.user.id, role: "owner" } });
+      const done = await waitFor("crawl finished", async () => { const x = await repo.getAction(h.db, s.workspace.id, a.id); return x && ["succeeded", "failed"].includes(x.status) ? x : null; }, 90_000);
+      expect(done.status).toBe("succeeded");
+      const findings = await repo.listFindings(h.db, s.workspace.id, (done.result as { crawlId: string }).crawlId);
+      const mine = findings.filter((f) => f.checkId === "plugin.placeholder-text.title");
+      expect(mine).toHaveLength(1);
+      expect(mine[0]!.affectedUrls).toEqual([`${server.url}/about`]);
+      expect(findings.some((f) => !f.checkId.startsWith("plugin."))).toBe(true);
+      // Health is written at most once a second after a change.
+      const healthy = await waitFor("health reported", async () => { const r = (await repo.listPluginStatus(h.db)).find((x) => x.processId === "plugger"); return (r?.health as { runs?: number } | null)?.runs ? r : null; }, 15_000);
+      expect(healthy.health).toMatchObject({ runs: 1, failures: 0, disabled: false });
+      worker.child.kill("SIGTERM");
+      const exit = await worker.exited;
+      // A graceful stop removes the process's report (on Windows SIGTERM is a hard kill: nothing runs).
+      if (process.platform !== "win32") {
+        expect(exit.code).toBe(0);
+        expect((await repo.listPluginStatus(h.db)).filter((r) => r.processId === "plugger")).toEqual([]);
+      }
+    } finally {
+      await server.close();
+      await h.close();
+    }
+  }, 150_000);
 });

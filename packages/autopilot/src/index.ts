@@ -13,3 +13,4 @@ export * from "./github-ops";
 export * from "./publish";
 export * from "./remediation";
 export * from "./twin";
+export * from "./plugin-status";

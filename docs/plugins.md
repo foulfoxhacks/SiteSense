@@ -113,9 +113,23 @@ The integrity of a plugin is the SHA-256 of every file in its folder (links and 
 
 The functions are in `@sitesense/plugins`: `generateSigningKey()`, `signPlugin(dir, { name, version }, privateKeyPem)`, `verifyPlugin(dir, trustedKeys)`, `hashPluginFiles(dir)` and `treeHash(files)` (the value for `sha256` in the policy).
 
+From the command line:
+
+```sh
+sitesense plugins keygen --out publisher.pem   # private key file (mode 600, never printed); prints the public key for trustedKeys
+sitesense plugins sign ./my-plugin --key publisher.pem   # writes sitesense-plugin.sig.json (name and version from the manifest)
+sitesense plugins verify ./my-plugin   # against SITESENSE_PLUGIN_POLICY's trustedKeys; exit code 1 unless signed
+sitesense plugins hash ./my-plugin     # the tree hash to pin as sha256
+sitesense plugins list [--json]        # loads SITESENSE_PLUGIN_DIR under the policy and prints each decision
+```
+
+`keygen` refuses to overwrite an existing file. Keep the private key off the server that runs the plugins.
+
 ## Health
 
 Each isolated plugin counts runs, failures, crashes, timeouts, memory and output kills, protocol violations, fetches and refused fetches, restarts, and the last error with its kind. After `maxConsecutiveFailures` failures in a row (a success resets the count) the plugin is disabled in that process: its checks are skipped with "plugin disabled" until it is re-enabled (`enablePlugin(name)`) or SiteSense restarts. An integrity failure disables it at once.
+
+Every process that loads plugins (the web app, each worker) writes its decisions and its isolated plugins' health to the `plugin_status` table when it starts, and again at most once a second after a health change; a worker removes its rows when it stops gracefully, and rows older than a week are pruned. Administrators see them under **Health & recovery > Plugins** (viewers do not), and API keys with `integration.manage` get them from `GET /api/v1/plugins` (without server file paths). A plugin disabled for repeated failures stays disabled in that process until it restarts: there is no re-enable button yet.
 
 ## What isolation covers
 

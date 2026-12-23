@@ -1,10 +1,10 @@
 # Next actions
 
-Phase E1 is done; E2 cycle 31 (plugin isolation) is done. Next, in order: E2 cycle 32 (plugin health and decisions in the app and API, signing CLI, worker end to end), then E3 (move handlers' bookkeeping onto `ctx.fenced`, known issue 34; persistent previews; site-level checks after remediation). Needs the user: starting the systemd units on a CI runner with sudo (known issue 10); a real SMTP provider and one test message (INTEGRATION_STATUS.md); adding the MCP server to their own AI client.
+Phase E1 is done; E2 cycles 31 (plugin isolation) and 32 (plugin status in the app and API, signing CLI, worker end to end) are done. Next, in order: E2 cycle 33 (Docker image on Node.js 26 for native network denial, known issue 36; re-enable a disabled plugin from the app, known issue 38), then E3 (move handlers' bookkeeping onto `ctx.fenced`, known issue 34; persistent previews; site-level checks after remediation). Needs the user: starting the systemd units on a CI runner with sudo (known issue 10); a real SMTP provider and one test message (INTEGRATION_STATUS.md); adding the MCP server to their own AI client.
 
 
 Phase D (cycles 23 to 26) is done. Candidates without credentials:
-1. A Plugins page in the app (cycle 32).
+1. Done in cycle 32: a Plugins panel in the app.
 4. Move the Docker image to Node.js 26 so isolated plugins get native network denial (known issue 36).
 2. MCP: resources and prompts (only tools exist now); test with a third-party MCP client once the user chooses one.
 3. Remediation: a site-level check after apply (a full crawl compared with the previous one).

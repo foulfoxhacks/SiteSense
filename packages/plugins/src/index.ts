@@ -15,7 +15,7 @@
  *   network. There is no sandbox for trusted plugins.
  */
 import { readdir, readFile, stat } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { registerAdapter, type AdapterFactory } from "@sitesense/adapters";
 import { registerProvider, type ProviderEntry } from "@sitesense/integrations";
@@ -127,6 +127,30 @@ const loaded = (gp[Symbol.for("sitesense.plugins")] ??= []) as LoadedPlugin[];
 const undoAll = (gp[Symbol.for("sitesense.pluginUndo")] ??= []) as Array<() => void>;
 const LOADING = Symbol.for("sitesense.pluginsLoading");
 
+const healthListeners = (gp[Symbol.for("sitesense.pluginHealthListeners")] ??= new Set<() => void>()) as Set<() => void>;
+/** Calls `fn` whenever an isolated plugin's health changes in this process. Returns an unsubscribe function. */
+export function onPluginHealthChange(fn: () => void): () => void {
+  healthListeners.add(fn);
+  return () => { healthListeners.delete(fn); };
+}
+
+/** This process's plugin decisions and health as rows for the plugin_status table. */
+export function pluginStatusRows(list: LoadedPlugin[], processKind: "web" | "worker" | "cli") {
+  return list.map((p) => {
+    const folder = basename(p.path);
+    return {
+      key: folder,
+      processKind,
+      name: (p.name === "?" ? folder : p.name).slice(0, 100),
+      version: p.version.slice(0, 40),
+      mode: p.mode ?? (p.error ? "refused" as const : "trusted" as const),
+      decision: (p.decision ?? (p.error ? `refused: ${p.error}` : "trusted (in-process, full privileges)")).slice(0, 2000),
+      detail: { folder, path: p.path, error: p.error, integrity: p.integrity ?? null, capabilities: p.capabilities ?? null, checks: p.checks, providers: p.providers, adapters: p.adapters } as Record<string, unknown>,
+      health: p.health ? { ...p.health } as Record<string, unknown> : null,
+    };
+  });
+}
+
 const isolatedByName = (gp[Symbol.for("sitesense.isolatedPlugins")] ??= new Map<string, IsolatedPlugin>()) as Map<string, IsolatedPlugin>;
 
 export interface LoadOptions {
@@ -196,7 +220,7 @@ async function loadOne(folder: string, path: string, policy: PluginPolicy, o: Lo
       return now.treeHash === loadHash ? null : "Its files changed after it was loaded.";
     },
     log: (m) => console.error(`[plugin ${manifest.name}] ${m.slice(0, 500)}`),
-    onHealth: (h) => o.onHealth?.(manifest.name, h),
+    onHealth: (h) => { o.onHealth?.(manifest.name, h); for (const l of healthListeners) { try { l(); } catch { /* a listener must not break a run */ } } },
     fetchImpl: o.fetchImpl,
   });
   let reg;

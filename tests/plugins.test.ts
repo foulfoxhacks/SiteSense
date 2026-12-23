@@ -16,6 +16,9 @@ import { readdir } from "node:fs/promises";
 import { runAuditAsync } from "@sitesense/site-audit";
 import { hashPluginFiles, isolationSupport, listLoadedPlugins, loadPlugins as loadWithPolicy, parsePolicy, PLUGIN_TRUST_WARNING, treeHash, unloadPlugins } from "@sitesense/plugins";
 import { copyProject, hashTree, PROJECTS_DIR, removeDir } from "./fixtures/projects";
+import * as repo from "@sitesense/database";
+import { startPluginStatusReporting } from "@sitesense/autopilot";
+import { freshDb } from "./helpers";
 
 const EXAMPLE = resolve(import.meta.dirname, "../examples/plugins/placeholder-text");
 let base: string;
@@ -93,6 +96,33 @@ describe("example plugin", () => {
     expect(mine).toHaveLength(1);
     expect(mine[0]!.affectedUrls).toEqual([`${server.url}/about`]);
     expect(mine[0]!.evidence).toEqual({ text: ["Lorem ipsum"] });
+  });
+
+  it("reports decisions and health to plugin_status, and the report follows health changes", async () => {
+    const dir = await mkdtemp(join(base, "dir-"));
+    await cp(EXAMPLE, join(dir, "placeholder-text"), { recursive: true });
+    await mkdir(join(dir, "broken"));
+    await loadWithPolicy(dir, { policy: parsePolicy({ allowUnsigned: true, allowWeakNetworkIsolation: !isolationSupport().nativeNetworkDenial }) });
+    const h = await freshDb();
+    try {
+      const rep = startPluginStatusReporting(h.db, "test-proc", "cli");
+      await rep.flush();
+      const rows = await repo.listPluginStatus(h.db);
+      expect(rows.map((r) => [r.name, r.mode])).toEqual([["broken", "refused"], ["placeholder-text", "isolated"]]);
+      expect(rows[1]).toMatchObject({ processId: "test-proc", processKind: "cli", version: "1.0.0", health: { runs: 0, disabled: false } });
+      expect(rows[1]!.detail).toMatchObject({ folder: "placeholder-text", capabilities: { granted: ["crawl.read", "findings.emit"] }, integrity: { status: "unsigned" } });
+      expect(rows[0]!.decision).toMatch(/^refused: /);
+      await runAuditAsync(result);
+      const until = Date.now() + 10_000;
+      while (((await repo.listPluginStatus(h.db))[1]!.health as { runs: number }).runs !== 1) {
+        if (Date.now() > until) throw new Error("health change was not reported");
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      await rep.stop(true);
+      expect(await repo.listPluginStatus(h.db)).toEqual([]);
+    } finally {
+      await h.close();
+    }
   });
 
   it("is refused under the default policy because it is not signed", async () => {

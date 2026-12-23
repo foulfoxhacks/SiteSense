@@ -21,6 +21,7 @@ const requestCrawl = await import("@/app/api/v1/websites/[id]/crawls/route");
 const openapi = await import("@/app/api/v1/openapi.json/route");
 const remediations = await import("@/app/api/v1/remediations/route");
 const remediation = await import("@/app/api/v1/remediations/[id]/route");
+const plugins = await import("@/app/api/v1/plugins/route");
 
 const BASE = "http://sitesense.test/api/v1";
 const req = (path: string, key?: string, init: RequestInit = {}) =>
@@ -131,6 +132,27 @@ describe("query parameters", () => {
   });
 });
 
+describe("plugins", () => {
+  it("lists every process's plugin reports to keys with integration.manage, without server paths", async () => {
+    await repo.reportPluginStatus(h.db, "worker-a", [
+      { key: "good", processKind: "worker", name: "good", version: "1.0.0", mode: "isolated", decision: "isolated (own process)", detail: { folder: "good", path: "/srv/plugins/good", checks: ["plugin.good.x"] }, health: { runs: 3, crashes: 1, disabled: false } },
+      { key: "bad", processKind: "worker", name: "bad", version: "?", mode: "refused", decision: "refused: It is not signed.", detail: { folder: "bad", path: "/srv/plugins/bad", error: "It is not signed." }, health: null },
+    ]);
+    const { key } = await repo.createApiKey(h.db, A.s.workspace.id, "plugins", ["integration.manage"], A.s.user.id);
+    const res = await plugins.GET(req("/plugins", key));
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    const good = body.data.find((p: { name: string }) => p.name === "good");
+    expect(good).toMatchObject({ mode: "isolated", process: { id: "worker-a", kind: "worker" }, checks: ["plugin.good.x"], health: { runs: 3, crashes: 1 } });
+    expect(JSON.stringify(body)).not.toContain("/srv/plugins");
+    expect(body.data.find((p: { name: string }) => p.name === "bad")).toMatchObject({ mode: "refused", error: "It is not signed." });
+    expect((await plugins.GET(req("/plugins", A.key))).status).toBe(403);
+    // A new report from the same process replaces its rows.
+    await repo.reportPluginStatus(h.db, "worker-a", []);
+    expect((await (await plugins.GET(req("/plugins", key))).json()).data).toEqual([]);
+  });
+});
+
 describe("OpenAPI document", () => {
   const routes: Record<string, (r: Request) => Promise<Response>> = {
     "GET /websites": (r) => websites.GET(r),
@@ -142,6 +164,7 @@ describe("OpenAPI document", () => {
     "GET /remediations": (r) => remediations.GET(r),
     "POST /remediations": (r) => remediations.POST(new Request(r.url, { method: "POST", headers: r.headers, body: JSON.stringify({ websiteId: A.site.id, ops: [] }) })),
     "GET /remediations/{id}": (r) => remediation.GET(r, params(A.site.id)),
+    "GET /plugins": (r) => plugins.GET(r),
   };
 
   it("documents exactly the routes that exist on disk", async () => {

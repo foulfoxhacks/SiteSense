@@ -11,3 +11,4 @@ export * from "./content";
 export * from "./growth";
 export * from "./publish";
 export * from "./remediation";
+export * from "./plugins";

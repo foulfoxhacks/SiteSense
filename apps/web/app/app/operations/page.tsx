@@ -4,6 +4,7 @@ import { db, getDb } from "@/lib/db";
 import { readIncidents, readRecoveryStatus } from "@/lib/recovery";
 import { ago } from "@/lib/format";
 import { Empty, PageHeader, Panel, StatusText } from "@/components/ui";
+import { isolationSupport } from "@sitesense/plugins";
 
 export const metadata = { title: "Health & recovery" };
 export const dynamic = "force-dynamic";
@@ -16,7 +17,8 @@ export default async function OperationsPage() {
   try { await repo.ping(h.db); } catch (e) { dbOk = false; dbErr = (e as Error).message; }
   const dbMs = Date.now() - t0;
   const admin = s.role === "owner" || s.role === "admin";
-  const [queue, jobs, workers] = await Promise.all([repo.queueStats(await db()), repo.listJobs(await db(), s.workspace.id, 20), admin ? repo.listWorkers(await db(), 20) : Promise.resolve([])]);
+  const [queue, jobs, workers, plugins] = await Promise.all([repo.queueStats(await db()), repo.listJobs(await db(), s.workspace.id, 20), admin ? repo.listWorkers(await db(), 20) : Promise.resolve([]), admin ? repo.listPluginStatus(await db(), 200) : Promise.resolve([])]);
+  const iso = admin && plugins.length ? isolationSupport() : null;
   const rec = readRecoveryStatus();
   const incidents = readIncidents(30);
   const mem = process.memoryUsage();
@@ -90,6 +92,38 @@ export default async function OperationsPage() {
               ))}</tbody>
             </table></div>
           ) : <p className="text-[13px] text-muted">No worker has registered yet. Workers register when they start.</p>}
+        </Panel>
+      )}
+
+      {admin && plugins.length > 0 && (
+        <Panel title="Plugins" className="mb-5">
+          <p className="mb-2 text-[12px] text-muted">
+            As reported by each process. Untrusted plugins run isolated in their own process; see docs/plugins.md.
+            {iso && <> This web process: Node.js {iso.node}, network for isolated plugins {iso.nativeNetworkDenial ? "denied by Node.js" : "blocked by SiteSense's guard only (needs allowWeakNetworkIsolation)"}.</>}
+          </p>
+          <div className="table-wrap"><table className="data">
+            <thead><tr><th>Plugin</th><th>Process</th><th>Mode</th><th>Health</th><th>Decision</th><th>Reported</th></tr></thead>
+            <tbody>{plugins.map((p) => {
+              const h = p.health as null | { runs: number; failures: number; crashes: number; timeouts: number; memoryKills: number; outputKills: number; protocolViolations: number; disabled: boolean; disabledReason: string | null; lastError: string | null };
+              return (
+                <tr key={p.id}>
+                  <td><span className="font-medium">{p.name}</span> <span className="text-muted">{p.version}</span></td>
+                  <td className="font-mono text-[12px]">{p.processKind} {p.processId}</td>
+                  <td className={p.mode === "refused" ? "text-critical" : p.mode === "trusted" ? "text-medium" : "text-ok"}>{p.mode === "trusted" ? "trusted (full privileges)" : p.mode}</td>
+                  <td className="text-[12px]">{h ? (
+                    <>
+                      <span className={h.disabled ? "text-critical" : ""}>{h.disabled ? "disabled" : "enabled"}</span>, {h.runs} runs, {h.failures} failures
+                      {h.failures > 0 && <span className="text-muted"> ({h.crashes} crashes, {h.timeouts} timeouts, {h.memoryKills} memory, {h.outputKills} output, {h.protocolViolations} protocol)</span>}
+                      {(h.disabledReason ?? h.lastError) && <p className="text-critical">{(h.disabledReason ?? h.lastError)!.slice(0, 200)}</p>}
+                    </>
+                  ) : <span className="text-muted">–</span>}</td>
+                  <td className="max-w-[420px] text-[12px]">{p.decision}</td>
+                  <td className="text-muted">{ago(p.updatedAt)}</td>
+                </tr>
+              );
+            })}</tbody>
+          </table></div>
+          <p className="mt-2 text-[12px] text-muted">A plugin disabled after repeated failures stays disabled in that process until it restarts.</p>
         </Panel>
       )}
 

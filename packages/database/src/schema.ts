@@ -841,6 +841,25 @@ export const workers = pgTable("workers", {
   stoppedAt: timestamp("stopped_at", { withTimezone: true }),
 });
 
+/**
+ * How each SiteSense process loaded each plugin (trusted, isolated, refused) and, for isolated plugins,
+ * their health. Written by the process itself; runtime state, not backed up.
+ */
+export const pluginStatus = pgTable("plugin_status", {
+  /** `<process id>|<plugin name>` */
+  id: text("id").primaryKey(),
+  processId: text("process_id").notNull(),
+  processKind: text("process_kind", { enum: ["web", "worker", "cli"] }).notNull(),
+  name: text("name").notNull(),
+  version: text("version").notNull(),
+  mode: text("mode", { enum: ["trusted", "isolated", "refused"] }).notNull(),
+  decision: text("decision").notNull(),
+  /** integrity, capabilities, checks, path, error */
+  detail: jsonb("detail").$type<Record<string, unknown>>().notNull(),
+  health: jsonb("health").$type<Record<string, unknown> | null>(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("plugin_status_name_idx").on(t.name)]);
+
 // ---- Reliability ---------------------------------------------------------------
 export const healthChecks = pgTable("health_checks", {
   id: id(),
