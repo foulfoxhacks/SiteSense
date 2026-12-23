@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 72/72 pass | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 72/72 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 76/76 pass | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 76/76 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -32,9 +32,10 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
   - Worker registry with running/stopped/lost states.
   - A named lease, so exactly one worker runs the scheduler.
 - **Webhooks**: signed outbound notifications with retries, SSRF checks, a delivery log and a settings page.
+- **Integration framework**: one provider contract with a registry, audited lifecycle, stored health checks and encrypted credentials. Webhooks are the only connectable provider; the other 25 are listed as planned with what they need.
 - **Packaging**: Docker image and compose stack (verified in CI), CI workflow; systemd units unverified.
 - **Platform**: auth, four roles, workspaces, scoped API keys, audit log, REST API + OpenAPI, CSV/JSON exports, logical backup/restore, recovery supervisor, web dashboard, CLI.
 
 ## What does not exist yet
 
-Everything listed as `not started` in the implementation matrix. In short: JavaScript rendering, all search/keyword/competitor/backlink intelligence, content, social, developer/community growth, conversion, analytics integrations, remediation, framework adapters, AI providers, MCP, plugin SDK, Digital Twin, experiments, email and chat notifications, the integration framework contract.
+Everything listed as `not started` in the implementation matrix. In short: JavaScript rendering, all search/keyword/competitor/backlink intelligence, content, social, developer/community growth, conversion, analytics integrations, remediation, framework adapters, AI providers, MCP, plugin SDK, Digital Twin, experiments, email and chat notifications, OAuth-based integrations.

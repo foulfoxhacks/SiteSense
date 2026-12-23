@@ -23,3 +23,20 @@ Docker is not available on the development machine, so `embedded-postgres` provi
 ## TD-6: Worker registry is runtime state
 
 `workers` and `leases` are excluded from backups (`BACKUP_EXCLUDED`). A test fails when any new table is neither backed up nor explicitly excluded.
+
+## TD-7: One integration contract, provider-owned storage
+
+- **Contract:** every connectable provider implements `IntegrationProvider` in `@sitesense/integrations` (validate, connect, list, health, setEnabled, revoke). Each provider is registered once in `registry.ts`.
+- **Lifecycle:** the app changes integrations only through `lifecycle.ts`. That layer:
+  - refuses providers that are only planned
+  - records health in `integration_health`
+  - writes `integration.*` audit events
+
+  Permission checks stay in the caller.
+- **Storage is the provider's choice.**
+  - Single-credential providers use the generic `integrations` table: encrypted credential, non-secret `config`, and several connections per provider allowed.
+  - Webhooks keep their own tables. Forcing them into the generic table would have meant a data migration and gained nothing.
+- **Planned providers:** they are `PlannedProvider` records listing what building them needs, so the Integrations page is generated from code and cannot claim more than exists.
+- **Health:** results come only from real evidence. For example, webhook health comes from recorded delivery results, and a webhook that has never delivered reports `unknown`, not healthy.
+- **Runtime state:** `integration_health` is excluded from backups.
+- **Tests:** `registerProvider` exists for tests now and for the plugin SDK later.

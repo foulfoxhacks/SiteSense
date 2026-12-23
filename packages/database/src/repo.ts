@@ -4,7 +4,7 @@
  * change another's rows (covered by tests/workspace-isolation.test.ts).
  */
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { encryptSecret, eventMatches, hashPassword, randomToken, sha256, verifyPassword } from "@sitesense/core";
+import { decryptSecret, encryptSecret, eventMatches, hashPassword, randomToken, sha256, verifyPassword } from "@sitesense/core";
 import type { BudgetKind, BudgetState, PolicyRule, Role } from "@sitesense/policies";
 import type { Db } from "./client";
 import * as t from "./schema";
@@ -655,9 +655,62 @@ export async function markNotificationsRead(db: Db, workspaceId: string) {
   await db.update(t.notifications).set({ readAt: new Date() }).where(and(eq(t.notifications.workspaceId, workspaceId), isNull(t.notifications.readAt)));
 }
 
-export async function listIntegrations(db: Db, workspaceId: string) {
-  return db.select({ id: t.integrations.id, provider: t.integrations.provider, status: t.integrations.status, capabilities: t.integrations.capabilities, lastError: t.integrations.lastError })
-    .from(t.integrations).where(eq(t.integrations.workspaceId, workspaceId));
+const publicIntegration = { id: t.integrations.id, provider: t.integrations.provider, label: t.integrations.label, status: t.integrations.status, config: t.integrations.config, capabilities: t.integrations.capabilities, lastError: t.integrations.lastError, createdAt: t.integrations.createdAt };
+
+/** Generic-store connections. Never returns the credential envelope. */
+export async function listIntegrations(db: Db, workspaceId: string, provider?: string) {
+  return db.select(publicIntegration).from(t.integrations)
+    .where(and(eq(t.integrations.workspaceId, workspaceId), provider ? eq(t.integrations.provider, provider) : undefined))
+    .orderBy(asc(t.integrations.createdAt));
+}
+
+export async function createIntegration(db: Db, workspaceId: string, c: { provider: string; label: string; config: Record<string, unknown>; secret?: string; capabilities?: Record<string, boolean>; createdBy?: string }, secretKey: string) {
+  const [row] = await db.insert(t.integrations).values({
+    workspaceId, provider: c.provider, label: c.label, config: c.config, status: "connected",
+    credentialEnvelope: c.secret ? encryptSecret(c.secret, secretKey) : null,
+    capabilities: c.capabilities ?? {}, createdBy: c.createdBy ?? null,
+  }).returning(publicIntegration);
+  return row!;
+}
+
+/** The stored credential, decrypted. For provider code only; never send it to a client. */
+export async function integrationSecret(db: Db, workspaceId: string, id: string, secretKey: string) {
+  const [row] = await db.select({ env: t.integrations.credentialEnvelope }).from(t.integrations)
+    .where(and(eq(t.integrations.workspaceId, workspaceId), eq(t.integrations.id, id)));
+  return row?.env ? decryptSecret(row.env, secretKey) : null;
+}
+
+export async function setIntegrationStatus(db: Db, workspaceId: string, id: string, status: "connected" | "disabled" | "error", lastError?: string | null) {
+  const r = await db.update(t.integrations).set({ status, ...(lastError !== undefined ? { lastError } : {}) })
+    .where(and(eq(t.integrations.workspaceId, workspaceId), eq(t.integrations.id, id), sql`${t.integrations.status} <> 'revoked'`)).returning({ id: t.integrations.id });
+  return r.length > 0;
+}
+
+/** Revokes a connection: the credential is erased, the record is kept for the audit trail. */
+export async function revokeIntegration(db: Db, workspaceId: string, id: string) {
+  const r = await db.update(t.integrations).set({ status: "revoked", credentialEnvelope: null })
+    .where(and(eq(t.integrations.workspaceId, workspaceId), eq(t.integrations.id, id), sql`${t.integrations.status} <> 'revoked'`)).returning({ id: t.integrations.id });
+  return r.length > 0;
+}
+
+export type HealthState = "healthy" | "degraded" | "failing" | "unknown";
+
+export async function recordIntegrationHealth(db: Db, workspaceId: string, provider: string, connectionId: string, h: { ok: boolean; state: HealthState; detail: string }) {
+  const row = { workspaceId, provider, connectionId, ok: h.ok, state: h.state, detail: h.detail.slice(0, 500), checkedAt: new Date() };
+  await db.insert(t.integrationHealth).values(row).onConflictDoUpdate({
+    target: [t.integrationHealth.provider, t.integrationHealth.connectionId],
+    set: { ok: row.ok, state: row.state, detail: row.detail, checkedAt: row.checkedAt },
+    setWhere: eq(t.integrationHealth.workspaceId, workspaceId),
+  });
+}
+
+export async function listIntegrationHealth(db: Db, workspaceId: string, provider?: string) {
+  return db.select().from(t.integrationHealth)
+    .where(and(eq(t.integrationHealth.workspaceId, workspaceId), provider ? eq(t.integrationHealth.provider, provider) : undefined));
+}
+
+export async function deleteIntegrationHealth(db: Db, workspaceId: string, provider: string, connectionId: string) {
+  await db.delete(t.integrationHealth).where(and(eq(t.integrationHealth.workspaceId, workspaceId), eq(t.integrationHealth.provider, provider), eq(t.integrationHealth.connectionId, connectionId)));
 }
 
 /** Aggregate counts for the workspace dashboard. All values are real row counts. */

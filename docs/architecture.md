@@ -42,6 +42,17 @@ The job queue is a set of PostgreSQL tables. Its rules:
 - **Reaping**: a job whose lease expires on its final attempt is dead-lettered, and its action is marked failed.
 - **Workers** register and heartbeat in `workers`. One worker holds the `autopilot.scheduler` lease and runs the Observation Agent.
 
+## Integrations
+
+`@sitesense/integrations` defines one contract, `IntegrationProvider`: validate, connect, list, health, setEnabled and revoke.
+
+- **Registry:** `registry.ts` lists every provider. Connectable ones are full implementations. The rest are `planned` entries that say what building them needs, and Settings → Integrations is generated from this list.
+- **Lifecycle:** the web app changes integrations only through `lifecycle.ts`. It rejects planned providers, stores health results in `integration_health` and writes `integration.*` audit events.
+- **Storage:** each provider chooses its own.
+  - Single-credential providers use the `integrations` table, with the credential AES-256-GCM encrypted and settings in `config`.
+  - Webhooks keep their own `webhooks` and `webhook_deliveries` tables.
+- **Health:** results are based on evidence, such as recorded delivery results, and are never assumed.
+
 ## Storage
 
 PostgreSQL, through Drizzle. Every repository function takes a workspace ID and filters on it, and tests check that one workspace cannot read or change another's rows. The job queue lives in the same database, so no Redis is needed. With PGlite the same SQL runs in-process.

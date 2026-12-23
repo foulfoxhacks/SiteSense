@@ -3,11 +3,11 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import * as repo from "@sitesense/database";
-import { assertPublicUrl, normalizeUrl } from "@sitesense/core";
+import { normalizeUrl } from "@sitesense/core";
+import { checkHealth, connectProvider, revokeConnection, setConnectionEnabled } from "@sitesense/integrations";
 import { approve, cancel, propose } from "@sitesense/autopilot";
 import { canModifyPolicies, type BudgetKind, type Permission } from "@sitesense/policies";
 import { db } from "@/lib/db";
-import { WEBHOOK_EVENT_CHOICES } from "@/lib/webhook-events";
 import { requirePermission, requireSession, SESSION_COOKIE, WS_COOKIE } from "@/lib/auth";
 
 export type FormState = { error?: string; ok?: string; secret?: string } | undefined;
@@ -172,51 +172,47 @@ export async function markNotificationsReadAction() {
   revalidatePath("/app");
 }
 
-// ---- Webhooks ------------------------------------------------------------------------------
+// ---- Integrations (all changes go through @sitesense/integrations) -------------------------
+
+async function integrationContext(p: Permission) {
+  const s = await guard(p);
+  const secretKey = process.env.SITESENSE_SECRET_KEY;
+  if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set on the server, so integration credentials cannot be stored. Run sitesense doctor.");
+  return { s, ctx: { db: await db(), workspaceId: s.workspace.id, actorId: s.user.id, secretKey } };
+}
+
+const formInput = (fd: FormData) => ({
+  url: fd.get("url") ?? "",
+  description: fd.get("description") ?? "",
+  events: fd.getAll("events").map(String),
+  allowPrivateNetwork: fd.get("allowPrivate") === "on",
+});
 
 export async function createWebhookAction(_: FormState, formData: FormData): Promise<FormState> {
   try {
-    const s = await guard("integration.manage");
-    const secretKey = process.env.SITESENSE_SECRET_KEY;
-    if (!secretKey) return { error: "SITESENSE_SECRET_KEY is not set on the server, so webhook secrets cannot be stored. Run sitesense doctor." };
-    const raw = String(formData.get("url") ?? "").trim();
-    let url: URL;
-    try { url = new URL(raw); } catch { return { error: "Enter a full URL, for example https://hooks.example.com/sitesense." }; }
-    if (url.protocol !== "https:" && url.protocol !== "http:") return { error: "Use an http or https URL." };
-    if (raw.length > 2000) return { error: "That URL is too long." };
-    const allowPrivate = formData.get("allowPrivate") === "on";
-    if (!allowPrivate) {
-      try { await assertPublicUrl(url.toString()); } catch (e) { return { error: `${(e as Error).message}. Tick "Allow private network" only for an endpoint on your own network.` }; }
-    }
-    const allowed = new Set<string>(WEBHOOK_EVENT_CHOICES.map((c) => c.value));
-    const events = formData.getAll("events").map(String).filter((e) => allowed.has(e));
-    if (!events.length) return { error: "Choose at least one event." };
-    const d = await db();
-    const { webhook, secret } = await repo.createWebhook(d, s.workspace.id, { url: url.toString(), description: String(formData.get("description") ?? "").slice(0, 120), events, allowPrivateNetwork: allowPrivate, createdBy: s.user.id }, secretKey);
-    await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "webhook.create", target: webhook.id, data: { url: webhook.url, events, allowPrivateNetwork: allowPrivate } });
+    const { ctx } = await integrationContext("integration.manage");
+    const r = await connectProvider(ctx, "webhook", formInput(formData));
+    if (!r.ok) return { error: Object.values(r.errors).join(" ") };
     revalidatePath("/app/settings/webhooks");
-    return { ok: "Webhook added. Copy its signing secret now; it won't be shown again.", secret };
+    revalidatePath("/app/settings/integrations");
+    return { ok: "Webhook added. Copy its signing secret now; it won't be shown again.", secret: r.secret };
   } catch (e) {
     return fail(e);
   }
 }
 
 export async function deleteWebhookAction(formData: FormData) {
-  const s = await guard("integration.manage");
-  const d = await db();
-  const id = String(formData.get("webhookId"));
-  if (await repo.deleteWebhook(d, s.workspace.id, id)) await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "webhook.delete", target: id });
+  const { ctx } = await integrationContext("integration.manage");
+  await revokeConnection(ctx, "webhook", String(formData.get("webhookId")));
   revalidatePath("/app/settings/webhooks");
+  revalidatePath("/app/settings/integrations");
 }
 
 export async function toggleWebhookAction(formData: FormData) {
-  const s = await guard("integration.manage");
-  const d = await db();
-  const id = String(formData.get("webhookId"));
-  const enable = formData.get("enable") === "1";
-  await repo.setWebhookEnabled(d, s.workspace.id, id, enable);
-  await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: enable ? "webhook.enable" : "webhook.disable", target: id });
+  const { ctx } = await integrationContext("integration.manage");
+  await setConnectionEnabled(ctx, "webhook", String(formData.get("webhookId")), formData.get("enable") === "1");
   revalidatePath("/app/settings/webhooks");
+  revalidatePath("/app/settings/integrations");
 }
 
 export async function testWebhookAction(formData: FormData) {
@@ -224,4 +220,10 @@ export async function testWebhookAction(formData: FormData) {
   const id = String(formData.get("webhookId"));
   await repo.emitEvent(await db(), s.workspace.id, "webhook.test", { message: "Test delivery from SiteSense", requestedBy: s.user.id }, id);
   revalidatePath("/app/settings/webhooks");
+}
+
+export async function checkIntegrationHealthAction(formData: FormData) {
+  const { ctx } = await integrationContext("integration.manage");
+  await checkHealth(ctx, String(formData.get("provider")), String(formData.get("connectionId")));
+  revalidatePath("/app/settings/integrations");
 }

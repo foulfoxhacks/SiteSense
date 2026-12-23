@@ -9,7 +9,7 @@ const securityHeaders = [
 ];
 
 const config: NextConfig = {
-  transpilePackages: ["@sitesense/core", "@sitesense/crawling", "@sitesense/site-audit", "@sitesense/duplicate-sense", "@sitesense/policies", "@sitesense/autopilot", "@sitesense/database"],
+  transpilePackages: ["@sitesense/core", "@sitesense/crawling", "@sitesense/site-audit", "@sitesense/duplicate-sense", "@sitesense/policies", "@sitesense/autopilot", "@sitesense/database", "@sitesense/integrations"],
   serverExternalPackages: ["@electric-sql/pglite", "pg"],
   poweredByHeader: false,
   async headers() {

@@ -25,6 +25,7 @@ const STATUS_TONE: Record<string, string> = {
   succeeded: "text-ok", running: "text-accent", verifying: "text-accent", queued: "text-muted", approved: "text-muted",
   awaiting_approval: "text-medium", failed: "text-critical", cancelled: "text-muted", unsupported: "text-muted",
   rolled_back: "text-high", proposed: "text-muted", discovered: "text-muted", dead: "text-critical",
+  healthy: "text-ok", degraded: "text-medium", failing: "text-critical", unknown: "text-muted", active: "text-ok", disabled: "text-muted", revoked: "text-muted", error: "text-critical",
 };
 
 export function StatusText({ status }: { status: string }) {

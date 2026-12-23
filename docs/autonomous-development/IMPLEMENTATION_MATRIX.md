@@ -33,7 +33,7 @@ Code existing is not completion.
 | Recovery supervisor | integration verified | killed web process, restarted with incident record |
 | Web dashboard | integration verified | all routes render; 320px and 1440px checked; light theme and focus checked |
 | CLI | integration verified | init/doctor/crawl/audit/reports/backup/restore/users on real data |
-| Integration framework (install/auth/health/revoke) | not started | `integrations` table exists, unused |
+| Integration framework (contract, registry, lifecycle, health, revoke) | implemented, verified | `tests/integrations.test.ts`; webhooks are the first provider; browser check. OAuth flows are not built yet (no OAuth provider exists) |
 | Framework adapters (all 20) | not started | |
 | KeywordBrain, CompetitorGraph, RankSense, LinkPilot, backlinks | not started | need data sources; see INTEGRATION_STATUS |
 | Search Console / Bing / GA | not started | need OAuth credentials |

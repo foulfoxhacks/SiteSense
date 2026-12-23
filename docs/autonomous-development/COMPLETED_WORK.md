@@ -2,6 +2,33 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 5 (2026-12-23): integration framework contract
+
+- New package `@sitesense/integrations`:
+  - The `IntegrationProvider` contract.
+  - A registry of the 1 available and 25 planned providers.
+  - Lifecycle functions (connect, check health, enable/disable, revoke, overview) that refuse planned providers and audit every change.
+- Migration `0003_integration_contract`:
+  - The `integrations` table gains label, config and created_by, and allows several connections per provider.
+  - A new `integration_health` table, excluded from backups.
+- Generic store functions: `createIntegration`, `integrationSecret`, `setIntegrationStatus`, `revokeIntegration`. Revoking erases the credential and keeps the record.
+- Webhooks are the first provider. Their validation (including the SSRF check) moved into the provider. Create, toggle and delete in the UI now go through the lifecycle, and the existing webhook tests passed unchanged.
+- Settings → Integrations is generated from the registry. For owners and admins it lists connections with state, last health and "Check now". It lists planned providers with what each needs.
+- Copy fix: the "Allow private network" hint now appears only when the address really is private, not when DNS fails.
+- Tests (`tests/integrations.test.ts`, 4 new):
+  - registry rules
+  - the full lifecycle on a fake generic-store provider, including encrypted credentials, health, disable, revoke and audit
+  - workspace isolation
+  - webhooks through the contract, with health taken from real delivery results
+- Verified:
+  - 76/76 tests on PGlite and PostgreSQL 17.12.
+  - Typecheck clean and web build ok.
+  - In the browser:
+    - Migration 0003 applied automatically to existing data.
+    - Health checks showed "healthy" for a webhook with a past delivery and "unknown" for one without.
+    - Deleting a webhook removed it from Integrations and recorded `integration.revoke`.
+    - No overflow at 320px.
+
 ## Cycle 4b (2026-12-23): first CI run, restore race fixed
 
 - First GitHub Actions run (private repo foulfoxhacks/sitesense):

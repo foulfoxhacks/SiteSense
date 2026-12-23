@@ -2,9 +2,9 @@
 
 In order. Each is sized for one development cycle.
 
-1. **Integration framework contract** (CURRENT_TASK.md).
-2. **API tests**: `/api/v1` auth, scopes, 429 and CSV, run against the Next route handlers (closes S-6 and known issue 5).
-3. **SMTP email notifications**, reusing the webhook delivery pattern. Tested against a local SMTP sink.
+1. **API tests** (CURRENT_TASK.md).
+2. **SMTP email notifications** as the second provider on the integration contract (it is listed as planned in the registry). Tested against a local SMTP sink.
+3. **Key rotation command** for `SITESENSE_SECRET_KEY` (known issue 9), now that credentials have one storage path per provider.
 4. **Per-provider rate quotas** on the fabric.
 5. **Nonce-based CSP** (S-2).
 6. **Playwright rendering**: needs a ~150 MB Chromium download, which counts as installing a dependency.

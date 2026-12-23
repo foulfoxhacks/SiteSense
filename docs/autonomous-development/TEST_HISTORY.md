@@ -15,7 +15,8 @@ DATABASE_URL=postgres://... pnpm tsx scripts/e2e-multiworker.ts --url http://127
 | Date | Commit / branch | PGlite | PostgreSQL | tsc | Web build | Notes |
 |---|---|---|---|---|---|---|
 | 2026-12-23 | baseline 74e5ec7 | 52/52 | not run | clean | ok | |
-| 2026-12-23 | dev/adp, cycle 4b (restore fix) | 72/72 | 72/72 (17.12) | clean | not rerun (no web changes) | CI run 51275453614 on 9838bf6: container job passed; PG17 passed; PG16 exposed the restore race. CI run 51280772783 on 991e2a9: all jobs green (PG16, PG17, PGlite, container) |
+| 2026-12-23 | dev/adp, cycle 5 (integration contract) | 76/76 | 76/76 (17.12) | clean | ok | browser check of Integrations (health checks, revoke via Webhooks page, 320px); CI: see commit |
+| 2026-12-23 | 991e2a9, cycle 4b (restore fix) | 72/72 | 72/72 (17.12) | clean | not rerun (no web changes) | CI run 51275453614 on 9838bf6: container job passed; PG17 passed; PG16 exposed the restore race. CI run 51280772783 on 991e2a9: all jobs green (PG16, PG17, PGlite, container) |
 | 2026-12-23 | 9838bf6, cycle 4 (webhooks) | 71/71 | 71/71 (17.12) | clean | ok | browser check of Settings → Webhooks; test delivery received by a local receiver through the supervisor's worker |
 | 2026-12-23 | 0813d94, cycle 3 (packaging) | not rerun (no runtime code changed; covered by the cycle 4 run) | not rerun | not rerun | not rerun | entrypoint web/cli modes run locally; Docker/systemd unverified |
 | 2026-12-23 | 58fd287, cycle 1–2 | 64/64 | 64/64 (17.12) | clean | ok | multi-worker e2e passed (8 crawls, 2 workers, 4/4 split); crash test passed (takeover after 75 s, attempt 2 succeeded) |

@@ -3,7 +3,7 @@
  * Every tenant-owned table carries workspace_id; repository functions always filter on it.
  */
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -76,17 +76,36 @@ export const websites = pgTable("websites", {
   createdAt: createdAt(),
 }, (t) => [index("websites_ws").on(t.workspaceId), uniqueIndex("websites_project_url_uq").on(t.projectId, t.url)]);
 
+/**
+ * Connections of providers that use the generic store (see @sitesense/integrations). A workspace may
+ * hold several connections to one provider (for example two Search Console properties).
+ */
 export const integrations = pgTable("integrations", {
   id: id(),
   workspaceId: ws(),
   provider: text("provider").notNull(),
-  status: text("status", { enum: ["not_configured", "connected", "error", "revoked"] }).notNull().default("not_configured"),
+  label: text("label").notNull().default(""),
+  status: text("status", { enum: ["not_configured", "connected", "disabled", "error", "revoked"] }).notNull().default("not_configured"),
+  /** Non-secret settings. Secrets never go here. */
+  config: jsonb("config").$type<Record<string, unknown>>().notNull().default({}),
   /** AES-256-GCM envelope; never plaintext. */
   credentialEnvelope: text("credential_envelope"),
   capabilities: jsonb("capabilities").$type<Record<string, boolean>>().notNull().default({}),
   lastError: text("last_error"),
+  createdBy: uuid("created_by"),
   createdAt: createdAt(),
-}, (t) => [uniqueIndex("integrations_ws_provider_uq").on(t.workspaceId, t.provider)]);
+}, (t) => [index("integrations_ws_provider").on(t.workspaceId, t.provider)]);
+
+/** Latest health result per connection, for every provider (whatever stores its connections). */
+export const integrationHealth = pgTable("integration_health", {
+  workspaceId: ws(),
+  provider: text("provider").notNull(),
+  connectionId: text("connection_id").notNull(),
+  ok: boolean("ok").notNull(),
+  state: text("state", { enum: ["healthy", "degraded", "failing", "unknown"] }).notNull(),
+  detail: text("detail").notNull(),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.provider, t.connectionId] }), index("integration_health_ws").on(t.workspaceId)]);
 
 // ---- Policies & budgets --------------------------------------------------------
 export const policyRules = pgTable("policy_rules", {
