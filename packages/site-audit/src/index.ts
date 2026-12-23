@@ -260,15 +260,66 @@ const extraChecks = (g[Symbol.for("sitesense.auditChecks")] ??= []) as AuditChec
 const checkErrors = (g[Symbol.for("sitesense.auditCheckErrors")] ??= new Map<string, string>()) as Map<string, string>;
 const CATEGORIES: Finding["category"][] = ["indexability", "links", "metadata", "content", "security", "performance", "accessibility", "international", "structured-data", "crawlability"];
 
-export function registerAuditCheck(c: AuditCheck): () => void {
+function assertCheckShape(c: { id: string; category: Finding["category"]; run: unknown }) {
   if (!/^plugin\.[a-z0-9-]+\.[a-z0-9-]+$/.test(c.id)) throw new Error(`Audit check id "${c.id}" must look like plugin.<plugin>.<check>`);
   if (!CATEGORIES.includes(c.category)) throw new Error(`Audit check "${c.id}" has an unknown category`);
   if (typeof c.run !== "function") throw new Error(`Audit check "${c.id}" has no run function`);
-  if (extraChecks.some((x) => x.id === c.id)) throw new Error(`Audit check "${c.id}" is already registered`);
+  if (extraChecks.some((x) => x.id === c.id) || asyncChecks.some((x) => x.id === c.id)) throw new Error(`Audit check "${c.id}" is already registered`);
+}
+
+export function registerAuditCheck(c: AuditCheck): () => void {
+  assertCheckShape(c);
   extraChecks.push(c);
   return () => { const i = extraChecks.indexOf(c); if (i >= 0) extraChecks.splice(i, 1); checkErrors.delete(c.id); };
 }
-export const listAuditChecks = () => extraChecks.map((c) => ({ id: c.id, category: c.category, title: c.title, lastError: checkErrors.get(c.id) ?? null }));
+
+/**
+ * A check that runs asynchronously, for example in an isolated plugin process. It runs only in
+ * runAuditAsync (and the operations that use it: crawl analysis, previews and remediation checks);
+ * the synchronous runAudit skips it.
+ */
+export interface AsyncAuditCheck {
+  id: string;
+  category: Finding["category"];
+  title: string;
+  run(crawl: CrawlResult): Promise<ReturnType<AuditCheck["run"]>>;
+}
+const asyncChecks = (g[Symbol.for("sitesense.asyncAuditChecks")] ??= []) as AsyncAuditCheck[];
+
+export function registerAsyncAuditCheck(c: AsyncAuditCheck): () => void {
+  assertCheckShape(c);
+  asyncChecks.push(c);
+  return () => { const i = asyncChecks.indexOf(c); if (i >= 0) asyncChecks.splice(i, 1); checkErrors.delete(c.id); };
+}
+
+/** Records why a plugin check produced nothing for the last crawl (shown with the check). */
+export const setAuditCheckError = (id: string, message: string | null) => { if (message === null) checkErrors.delete(id); else checkErrors.set(id, message); };
+
+/** runAudit plus the asynchronous (isolated plugin) checks. A failing async check is skipped and recorded. */
+export async function runAuditAsync(crawl: CrawlResult, opts: AuditOptions = {}): Promise<Finding[]> {
+  const out = runAudit(crawl, opts);
+  const settled = await Promise.all(asyncChecks.map(async (c) => {
+    try { return { c, drafts: await c.run(crawl) }; } catch (e) { checkErrors.set(c.id, (e as Error).message); return { c, drafts: null }; }
+  }));
+  for (const { c, drafts } of settled) {
+    if (!drafts) continue;
+    try {
+      const add: Finding[] = [];
+      for (const f of drafts) {
+        if (!f || typeof f.title !== "string" || !Array.isArray(f.affectedUrls) || !SEVERITIES.includes(f.severity)) throw new Error("returned a malformed finding");
+        add.push({ ...f, checkId: c.id, category: c.category, evidence: f.evidence ?? {}, remediation: f.remediation ?? "", fingerprint: f.fingerprint ? `${c.id}:${f.fingerprint}` : `${c.id}:${[...f.affectedUrls].sort().join("|")}` });
+      }
+      out.push(...add);
+      checkErrors.delete(c.id);
+    } catch (e) {
+      checkErrors.set(c.id, (e as Error).message);
+    }
+  }
+  const order: Severity[] = ["critical", "high", "medium", "low", "info"];
+  return out.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+}
+
+export const listAuditChecks = () => [...extraChecks, ...asyncChecks].map((c) => ({ id: c.id, category: c.category, title: c.title, lastError: checkErrors.get(c.id) ?? null, isolated: asyncChecks.includes(c as AsyncAuditCheck) }));
 
 export function summarize(findings: Finding[]): Record<Severity, number> {
   const s: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };

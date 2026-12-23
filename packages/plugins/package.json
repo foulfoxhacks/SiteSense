@@ -7,6 +7,8 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@sitesense/adapters": "workspace:*",
+    "@sitesense/core": "workspace:*",
+    "@sitesense/crawling": "workspace:*",
     "@sitesense/integrations": "workspace:*",
     "@sitesense/site-audit": "workspace:*"
   }

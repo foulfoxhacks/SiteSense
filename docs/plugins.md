@@ -1,44 +1,162 @@
 # Plugins
 
-Plugins add audit checks, integration providers and framework adapters to SiteSense.
+Plugins add audit checks to SiteSense, and (trusted plugins only) integration providers and framework adapters.
 
-> **Trust warning.** A plugin runs inside the SiteSense server and worker with all of their privileges: the database, stored credentials, files and the network. **There is no sandbox.** Install only plugins you have read, or whose author you trust, the same as any other server software.
+Since cycle 31 every plugin is **untrusted by default** and runs **isolated**: in its own Node.js process, with only the capabilities its manifest declares and the administrator approves. A plugin runs inside SiteSense with full privileges only when an administrator marks it **trusted** in the plugin policy.
+
+> **Public plugin distribution.** Isolation is a prerequisite for accepting third-party plugins. Read "What isolation covers" below before relying on it: it is Node.js's permission model plus SiteSense's own guard, not an operating-system sandbox.
 
 ## Installing
 
-1. Make a folder for plugins, for example `/srv/sitesense-plugins`, with one subfolder per plugin.
-2. Set `SITESENSE_PLUGIN_DIR=/srv/sitesense-plugins` and restart SiteSense.
+1. Make a folder for plugins, for example `/srv/sitesense-plugins`, with one subfolder per plugin. The subfolder name must equal the plugin's name.
+2. Set `SITESENSE_PLUGIN_DIR=/srv/sitesense-plugins`.
+3. Write a plugin policy (below), for example `/etc/sitesense/plugins-policy.json`, and set `SITESENSE_PLUGIN_POLICY` to its path. Keep it where plugins cannot write (not inside the plugin folder).
+4. Restart SiteSense.
 
-Plugins are loaded once at start by the web app, the worker and `sitesense mcp`. Each plugin that fails to load is reported in the server log with the reason. The others still load, and so does SiteSense.
+Plugins are loaded once at start by the web app, the worker and `sitesense mcp`. The decision for each plugin (trusted, isolated or refused, and why) is written to the server log and returned by `listLoadedPlugins()`. A refused plugin never stops the others or SiteSense.
 
-An example is in [`examples/plugins/placeholder-text`](../examples/plugins/placeholder-text). It flags pages whose title or main heading is still placeholder text.
+An example is in [`examples/plugins/placeholder-text`](../examples/plugins/placeholder-text). It flags pages whose title or main heading is still placeholder text, and runs isolated.
+
+## The plugin policy
+
+Without `SITESENSE_PLUGIN_POLICY` the defaults apply: unsigned plugins are refused, nothing is trusted, and plugins get `crawl.read` and `findings.emit` when they declare them.
+
+```json
+{
+  "allowUnsigned": false,
+  "trustedKeys": ["<ed25519 public key, raw base64 or PEM>"],
+  "defaultCapabilities": ["crawl.read", "findings.emit"],
+  "allowWeakNetworkIsolation": false,
+  "maxConsecutiveFailures": 3,
+  "plugins": {
+    "placeholder-text": { "sha256": "<tree hash>" },
+    "my-fetcher": {
+      "capabilities": ["crawl.read", "findings.emit", "net.fetch"],
+      "network": ["https://api.example.com"],
+      "timeoutMs": 10000,
+      "memoryMb": 128
+    },
+    "my-cms-adapter": { "trusted": true, "sha256": "<tree hash>" },
+    "old-plugin": { "enabled": false }
+  }
+}
+```
+
+| Setting | Meaning |
+|---|---|
+| `allowUnsigned` | Run unsigned (or signed by an unknown key) plugins, still isolated. Default false. A plugin whose files do not match its signature is refused even then. |
+| `trustedKeys` | Publisher keys whose signatures count. |
+| `defaultCapabilities` | Capabilities granted to plugins without their own `capabilities` entry, when they declare them. |
+| `allowWeakNetworkIsolation` | See "Node.js versions" below. Default false. |
+| `maxConsecutiveFailures` | Crashes, timeouts, limit kills or protocol violations in a row before a plugin is disabled (1 to 100, default 3). |
+| `plugins.<name>.sha256` | Approves exactly these files (the tree hash, see "Signing"). A plugin whose files differ is refused. A pinned unsigned plugin loads without `allowUnsigned`. |
+| `plugins.<name>.capabilities` | Capabilities approved for this plugin (replaces `defaultCapabilities`). |
+| `plugins.<name>.network` | Origins `net.fetch` may reach (only those also declared in the manifest). |
+| `plugins.<name>.privateNetwork` | Let `net.fetch` reach private and loopback addresses (local development). |
+| `plugins.<name>.timeoutMs`, `memoryMb` | Time limit per audit (100 to 300000, default 10000) and V8 heap (16 to 4096 MB, default 128). |
+| `plugins.<name>.trusted` | Run in-process with full privileges. Needs a matching `sha256` or a signature by a trusted key. |
+| `plugins.<name>.enabled` | `false` refuses the plugin. |
+
+An invalid policy file loads no plugins at all (logged), rather than falling back to something more permissive.
 
 ## Writing a plugin
 
-A plugin is a folder with `plugin.mjs` (or `plugin.js`, `index.mjs`, `index.js`, or a `package.json` `main` inside the folder). Its default export:
+A plugin is a folder with a manifest, `sitesense-plugin.json`:
+
+```json
+{
+  "name": "my-plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "plugin.mjs",
+  "capabilities": ["crawl.read", "findings.emit"],
+  "network": []
+}
+```
+
+and the entry module, whose default export is the plugin:
 
 ```js
 export default {
-  name: "my-plugin",      // lowercase letters, digits, dashes
+  name: "my-plugin",      // the same as the manifest and the folder
   version: "1.0.0",
-  apiVersion: 1,          // plugin API version it needs
   setup(api) {
-    api.registerCheck({ id: "my-check", category: "content", title: "…", run(crawl) { return [/* findings */]; } });
-    api.registerProvider(provider); // same contract as built-in integration providers
-    api.registerAdapter(factory);   // same contract as built-in framework adapters
+    api.registerCheck({ id: "my-check", category: "content", title: "…", async run(crawl) { return [/* findings */]; } });
     api.log("message");
   },
 };
 ```
 
-With TypeScript, `definePlugin` from `@sitesense/plugins` gives the types.
+With TypeScript, `definePlugin` from `@sitesense/plugins` gives the types. Plugins written for the cycle 26 SDK work isolated without changes as long as they only register checks and import nothing outside their folder except the allowed built-in modules (`assert`, `buffer`, `crypto`, `events`, `fs` and `fs/promises` (read-only, own folder), `path`, `querystring`, `stream`, `string_decoder`, `timers`, `url`, `util`, `zlib`). In an isolated plugin `run` may be async.
+
+### Capabilities
+
+| Capability | What it allows |
+|---|---|
+| `crawl.read` | Receive the crawl being audited: page URLs, statuses, response headers (without `Set-Cookie`), extracted titles, headings, text blocks and links. |
+| `findings.emit` | Return findings. A check needs both `crawl.read` and `findings.emit`. |
+| `net.fetch` | `api.fetch(url)`: SiteSense makes a GET request for the plugin, only to origins both declared in the manifest and approved in the policy, never following redirects, with SiteSense's private-address checks (unless `privateNetwork`), 10 s timeout, 1 MB response limit, 20 requests per audit and 60 per minute. The plugin gets status, content type and body. |
+
+A capability the manifest declares but the policy does not approve is denied, and recorded as denied.
 
 ### Audit checks
 
-`run(crawl)` receives the crawl result (pages with status, headers and extracted title, headings, links and so on). It returns findings: `severity` (critical, high, medium, low, info), `title`, `affectedUrls`, and optionally `evidence`, `remediation` and `fingerprint`. SiteSense sets the check id to `plugin.<plugin name>.<id>` and adds the category you registered, so plugin findings cannot pass as built-in ones. A check that throws or returns something malformed is skipped for that crawl. The built-in audit still runs.
+`run(crawl)` returns findings: `severity` (critical, high, medium, low, info), `title`, `affectedUrls`, and optionally `evidence`, `remediation` and `fingerprint`. SiteSense sets the check id to `plugin.<plugin name>.<id>` and adds the category you registered, so plugin findings cannot pass as built-in ones. A check that throws or returns something malformed is skipped for that crawl and its error is recorded; the built-in audit still runs. Isolated checks run in crawl analysis, Digital Twin previews and remediation verification (the asynchronous audit, `runAuditAsync`); the synchronous `runAudit` runs trusted checks only.
 
-### Providers and adapters
+### Providers and adapters (trusted plugins only)
 
-Use the same contracts as the built-in ones (`IntegrationProvider` in `@sitesense/integrations`, `AdapterFactory` in `@sitesense/adapters`). Built-in ids cannot be replaced. Adapter writes go through remediation, with its approvals, snapshots, verification and rollback.
+`api.registerProvider` and `api.registerAdapter` use the same contracts as the built-in ones (`IntegrationProvider` in `@sitesense/integrations`, `AdapterFactory` in `@sitesense/adapters`). They handle credentials and write to websites, so an isolated plugin that calls them fails setup with "only available to trusted plugins". Built-in ids cannot be replaced. Adapter writes go through remediation, with its approvals, snapshots, verification and rollback. If `setup` fails part-way, everything the plugin registered is removed again.
 
-If `setup` fails part-way, everything the plugin registered is removed again.
+## Signing
+
+The integrity of a plugin is the SHA-256 of every file in its folder (links and special files are refused). A publisher signs the list of file hashes with an ed25519 key; the signature is in `sitesense-plugin.sig.json` inside the folder. Verification recomputes every hash and requires exactly the signed set of files: a changed, added or removed file fails, and the plugin is refused even if unsigned plugins are allowed. The files are checked again before every start of the plugin's process, so files changed after loading disable the plugin (recorded as an integrity failure) instead of running the new code.
+
+The functions are in `@sitesense/plugins`: `generateSigningKey()`, `signPlugin(dir, { name, version }, privateKeyPem)`, `verifyPlugin(dir, trustedKeys)`, `hashPluginFiles(dir)` and `treeHash(files)` (the value for `sha256` in the policy).
+
+## Health
+
+Each isolated plugin counts runs, failures, crashes, timeouts, memory and output kills, protocol violations, fetches and refused fetches, restarts, and the last error with its kind. After `maxConsecutiveFailures` failures in a row (a success resets the count) the plugin is disabled in that process: its checks are skipped with "plugin disabled" until it is re-enabled (`enablePlugin(name)`) or SiteSense restarts. An integrity failure disables it at once.
+
+## What isolation covers
+
+An isolated plugin runs in a separate `node` process started with:
+
+- `--permission` (Node.js's permission model) with `--allow-fs-read=<the plugin's folder>` and nothing else granted: no file writes anywhere, no reads outside its folder, no child processes, worker threads, native addons (`--no-addons` as well), WASI or inspector; on Node.js 25 and later also no network (TCP, UDP, DNS, local pipes and sockets).
+- An empty environment: no `SITESENSE_SECRET_KEY`, `DATABASE_URL` or anything else (on Windows libuv adds eleven standard variables such as `USERNAME` and `TEMP`; SiteSense's runner deletes them before the plugin loads).
+- `--max-old-space-size` (default 128 MB) and `--disable-proto=delete`.
+
+Before the plugin is imported, SiteSense's runner in that process:
+
+- refuses every built-in module not on the list above (network, processes, workers, `vm`, `module`, `inspector`, `wasi`, `diagnostics_channel`…) and any module outside the plugin folder, through module hooks;
+- removes `fetch`, `WebSocket`, `EventSource`, `process.getBuiltinModule`, `process.binding`, `process.dlopen`, the active-handle accessors, `process.kill` (Node.js's permission model does not restrict signals), `process.execve` and the uid/gid setters, and replaces `process.stdin`/`stdout`/`stderr`, so the plugin cannot reach the protocol pipe's handle;
+- routes console output into at most 200 log messages per audit.
+
+The host process:
+
+- validates every message (fixed shapes, sizes, no `__proto__`/`constructor`/`prototype` keys anywhere) and kills the plugin on anything else (protocol violation);
+- validates every finding (severity, sizes, at most 500 per check);
+- kills the process after the time limit, after a message over 4 MB, more than 16 MB of output or 2,000 messages in one audit, or more than 4 MB on stderr; on Linux also when resident memory exceeds twice the heap limit plus 64 MB;
+- performs `net.fetch` itself, under the policy's allow-list.
+
+All of this is tested by adversarial fixture plugins in [`tests/plugin-isolation.test.ts`](../tests/plugin-isolation.test.ts) (read outside the folder, read the parent's environment, environment secrets, writes, processes, signals, network to a local listener, endless loops, heap and off-heap memory bombs, huge output, stderr floods, forged and malformed messages, prototype pollution, tampered files before and after loading), on Windows locally and on Linux in CI, on Node.js 24 and 26 (and 22 in the main CI job).
+
+### What isolation does not cover
+
+- **It is not an operating-system sandbox.** The plugin process runs as the same operating-system user as SiteSense. The permission model is enforced inside Node.js; a bug in Node.js or V8 that lets code escape it would give the plugin that user's rights. For untrusted code from unknown authors, also run SiteSense itself with least privilege (the systemd units and the Docker image do).
+- **Node.js before 25 does not deny network access.** There, network blocking rests on SiteSense's runner (module hooks and removed globals) inside the plugin's own process, which is a weaker, JavaScript-level guard. Isolated plugins are therefore refused on those versions unless the policy sets `allowWeakNetworkIsolation`. The Docker image uses Node.js 22: there, either set it knowingly or use trusted plugins only. Signals and `execve` are likewise blocked only by the runner on every version.
+- **Memory outside the V8 heap** (Buffers, ArrayBuffers) is capped only on Linux (resident-memory watchdog, checked every 50 ms). On Windows and macOS a plugin can allocate it until the time limit.
+- **CPU and timing side channels**, and CPU use until the time limit, are not prevented. Each audit can use one core for up to `timeoutMs`.
+- **Reading its own folder** is allowed, including anything an administrator puts there.
+- **What a plugin returns is trusted as content**: its findings appear in the app and API (rendered as text), and `net.fetch` responses reach the plugin. A plugin can still report misleading findings under its own check ids.
+- **Time of check to time of use**: files are verified at load and before each process start, not while the process reads them. Someone who can write to the plugin folder can already change what runs.
+- Trusted plugins have none of these protections.
+
+## Node.js versions
+
+| Node.js | Isolated plugins |
+|---|---|
+| 22.15 to 24 | Permission model for files, processes, workers, addons, WASI and inspector. Network blocked only by SiteSense's runner, so refused unless `allowWeakNetworkIsolation` is set. |
+| 25 and later | As above, and network denied by Node.js itself. |
+| older than 22.15 | No `module.registerHooks`: isolated plugins are refused. Trusted plugins still work. |
+
+SiteSense detects this at start by running a probe process, not from the version number.

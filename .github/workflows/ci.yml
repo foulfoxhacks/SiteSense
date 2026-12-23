@@ -73,6 +73,31 @@ jobs:
           [ $rc -eq 0 ] || { tail -n 40 "$RUNNER_TEMP/e2e-mcp.err"; tail -n 40 "$RUNNER_TEMP/web.log"; }
           exit $rc
 
+  plugin-isolation:
+    # The main test job runs these on Node.js 22 (network blocked by SiteSense's runner only). Here
+    # they also run on 24 (same) and 26 (network denied by Node.js's permission model), on Linux, where
+    # the off-heap memory watchdog test runs too. Dependencies are installed with Node.js 22 (corepack is
+    # not bundled with Node.js 25+), then vitest runs on the matrix version.
+    name: plugin isolation escape tests (Node.js ${{ matrix.node }}, Linux)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["24", "26"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node --version
+      - name: escape tests and plugin SDK tests
+        run: node node_modules/vitest/vitest.mjs run tests/plugin-isolation.test.ts tests/plugins.test.ts
+
   container:
     name: container image and compose file
     runs-on: ubuntu-latest

@@ -1,0 +1,7 @@
+{
+  "name": "placeholder-text",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "entry": "plugin.mjs",
+  "capabilities": ["crawl.read", "findings.emit"]
+}

@@ -27,7 +27,7 @@ All limits are counted in the database, so they hold however many web processes 
 
 ## MCP and plugins
 
-The MCP server (`/api/mcp`, `sitesense mcp`) accepts API keys only, checks the key's scopes on every call, audits every call, and has no tool that approves, applies or publishes. Plugins from `SITESENSE_PLUGIN_DIR` run in-process with full server privileges, with **no sandbox**. Install only plugins you have read or trust. See [mcp.md](mcp.md) and [plugins.md](plugins.md).
+The MCP server (`/api/mcp`, `sitesense mcp`) accepts API keys only, checks the key's scopes on every call, audits every call, and has no tool that approves, applies or publishes. Plugins from `SITESENSE_PLUGIN_DIR` run isolated by default: a separate Node.js process under the permission model (own folder read-only, no writes, processes, workers, addons, environment or, on Node.js 25+, network), with capabilities the policy approves, signature or hash checks, limits and auto-disable. This is not an operating-system sandbox; see "What isolation does not cover" in [plugins.md](plugins.md). Plugins an administrator marks trusted run in-process with full server privileges. See [mcp.md](mcp.md) and [plugins.md](plugins.md).
 
 ## Outbound requests (SSRF)
 

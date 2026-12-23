@@ -16,7 +16,7 @@ import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import {
   AdapterError, ApplyError, allowedRoots, applyEdits, auditDiff, checkAllowedRoot, conflicts, describeOp, fetchedPageState, fetchPage, fetchText, getAdapterFactory, inverse,
-  opPath, opSatisfied, OpError, pageAudit, planFingerprint, readBack, regressions, revealedPaths, sitemapXml, validateOps, type Detection, type Edit, type PatchOp, type SiteAdapter,
+  opPath, opSatisfied, OpError, pageAuditAsync, planFingerprint, readBack, regressions, revealedPaths, sitemapXml, validateOps, type Detection, type Edit, type PatchOp, type SiteAdapter,
 } from "@sitesense/adapters";
 import { WORDPRESS_PROVIDER, wordpressAdapterFor } from "@sitesense/integrations";
 import { evaluate, roleHas, ROLES, type Principal } from "@sitesense/policies";
@@ -206,7 +206,7 @@ function siteFileChecks(ops: PatchOp[]) {
 async function liveAudit(siteUrl: string, paths: string[], allowPrivateNetwork: boolean) {
   const origin = new URL(siteUrl).origin;
   const pages = await Promise.all(paths.map((p) => fetchPage(new URL(p, origin).toString(), { allowPrivateNetwork })));
-  return { pages, findings: pageAudit(pages, siteUrl) };
+  return { pages, findings: await pageAuditAsync(pages, siteUrl) };
 }
 const brief = (f: { checkId: string; severity: string; title: string; affectedUrls: string[] }) => ({ checkId: f.checkId, severity: f.severity, title: f.title, urls: f.affectedUrls.slice(0, 5) });
 

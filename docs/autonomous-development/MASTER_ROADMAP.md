@@ -53,7 +53,9 @@ Continues from the Phase D state without rewriting working systems. Verification
   5. Done (cycle 29): systemd units verified with `systemd-analyze verify` and `security` (locally and in CI); two defects fixed, hardening raised. Starting them on a host is still open.
   6. Done (cycle 30): MCP server driven by the official client from a separate process, over HTTP to a running server and over stdio, locally and in CI.
   7. Done (cycle 30): email from a worker process against a local SMTP sink; real delivery needs the user's provider (INTEGRATION_STATUS.md lists what).
-- **E2 Plugin isolation**: run plugins outside the server process with a capability API; a prerequisite for third-party plugins.
+- **E2 Plugin isolation** (in progress): run plugins outside the server process with a capability API; a prerequisite for third-party plugins.
+  1. Done (cycle 31): untrusted-by-default isolated runner (child process, permission model, module guard, empty environment), capabilities in the manifest approved by the policy, host-mediated `net.fetch`, limits (time, heap, Linux RSS, output, messages, fetch rate), ed25519 signatures and pinned hashes, auto-disable, adversarial escape tests on Windows and Linux; three defects found and fixed during verification (SECURITY_REVIEW S-32).
+  2. Cycle 32: persisted plugin health and decisions visible in the app and API, a CLI to generate keys, sign, verify and hash plugins, an end-to-end crawl through the worker with an isolated plugin.
 - **E3 Remediation reliability and persistent previews**: site-level verification after apply; previews that survive worker restarts.
 - **E4 Integration expansion**: real authorization, capability detection, connection tests, rate-limit and retry handling, revocation for each provider; simulated services only in tests.
 - **E5 Framework adapters**: Next.js (beyond metadata strings), Astro, WordPress, Cloudflare Workers and Pages, Express, Nuxt, SvelteKit, each with integration tests and a capability matrix.

@@ -6,7 +6,7 @@
  */
 import { normalizeUrl, safeFetch } from "@sitesense/core";
 import { DEFAULT_USER_AGENT, extractPage, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
-import { runAudit, type Finding } from "@sitesense/site-audit";
+import { runAudit, runAuditAsync, type Finding } from "@sitesense/site-audit";
 import type { PageState } from "./contract";
 import { htmlPageState } from "./html-edit";
 import type { PatchOp } from "./ops";
@@ -92,15 +92,24 @@ export { htmlPageState };
 /** Checks that only look at site structure, which a few-page audit cannot judge. */
 const SITE_LEVEL = new Set(["links.orphan", "links.deep", "links.dead-end", "meta.title-duplicate", "meta.description-duplicate", "content.thin"]);
 
-/** Runs the audit over just these pages (as fetched) and keeps page-level findings. */
-export function pageAudit(pages: CrawlPage[], startUrl: string): Finding[] {
+function pageCrawl(pages: CrawlPage[], startUrl: string): CrawlResult {
   const origin = new URL(startUrl).origin;
   const result: CrawlResult = {
     startUrl, origin, robots: null, robotsStatus: null, sitemapUrls: [], sitemapErrors: [], pages,
     links: pages.flatMap((p) => (p.extract?.links ?? []).filter((l) => l.url).map((l) => ({ from: p.finalUrl, to: l.url!, internal: l.url!.startsWith(origin), nofollow: l.nofollow, text: l.text }))),
     external: [], stoppedReason: "complete", rendered: { pages: 0, failed: 0 }, startedAt: "", finishedAt: "",
   };
-  return runAudit(result).filter((f) => !SITE_LEVEL.has(f.checkId));
+  return result;
+}
+
+/** Runs the audit over just these pages (as fetched) and keeps page-level findings. */
+export function pageAudit(pages: CrawlPage[], startUrl: string): Finding[] {
+  return runAudit(pageCrawl(pages, startUrl)).filter((f) => !SITE_LEVEL.has(f.checkId));
+}
+
+/** pageAudit including asynchronous (isolated plugin) checks. */
+export async function pageAuditAsync(pages: CrawlPage[], startUrl: string): Promise<Finding[]> {
+  return (await runAuditAsync(pageCrawl(pages, startUrl))).filter((f) => !SITE_LEVEL.has(f.checkId));
 }
 
 /** A fingerprint that does not depend on the origin (twins are served on another host and port). */

@@ -19,6 +19,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 | Docker image + compose stack | passed in CI | GitHub Actions `container` job (also: rendering reported unavailable and a crawl still succeeds in the default image) |
 | Docker image with JavaScript rendering | CI job added (cycle 29); result recorded in TEST_HISTORY | GitHub Actions `container-rendering` job: a script-built page rendered inside the image |
 | systemd units | checked, **not run** | `systemd-analyze verify`/`security` locally (WSL, systemd 255) and in CI (`infrastructure/systemd/verify.sh`); never installed or started on a host |
+| Plugin isolation escape tests | pass on Windows with Node.js 24 and 26 (cycle 31); Linux CI in TEST_HISTORY | `tests/plugin-isolation.test.ts` |
 | Worker crash recovery on PostgreSQL | passed | worker killed mid-crawl, job reclaimed after the lease expired, action succeeded on attempt 2; automated since cycle 28 (`tests/fabric-processes.test.ts`, SIGKILL mid-job) |
 | Several worker processes under contention | passed on PostgreSQL 17.12 (cycle 28) | `tests/fabric-processes.test.ts`: 4 processes, 230 jobs, each side effect exactly once, concurrency limits held, stalled workers fenced |
 
@@ -39,7 +40,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **Developer growth and chat notifications** (verified against local mocks only; each needs a token from the user): GitHub readings stored as dated observations, daily on the Execution Fabric; Discord webhook and Telegram bot posts for subscribed notifications (docs/developer-growth.md).
 - **ConversionPilot**: first-party tracking script and collection endpoint (no cookies, no IPs stored, DNT/GPC honoured, origins, size and rate limits), goals, funnels, two-variant experiments with a correctly computed two-proportion test, retention (docs/conversions.md).
 - **MCP server** (cycle 26; docs/mcp.md): nine tools over Streamable HTTP (`/api/mcp`) and stdio (`sitesense mcp`), authenticated with API keys, scope-checked and audited per call; it can request crawls and propose changes but never approve. Verified with the official MCP client.
-- **Plugin SDK** (cycle 26; docs/plugins.md): audit checks, integration providers and framework adapters from `SITESENSE_PLUGIN_DIR`, with an example plugin. No sandbox: plugins are trusted code.
+- **Plugin SDK** (cycle 26; docs/plugins.md): audit checks, integration providers and framework adapters from `SITESENSE_PLUGIN_DIR`, with an example plugin.
+- **Plugin isolation** (cycle 31; docs/plugins.md, SECURITY_REVIEW S-32): untrusted by default; each untrusted plugin runs in its own Node.js process under the permission model (own folder read-only; no writes, processes, workers, addons, environment; network denied natively on Node.js 25+, by SiteSense's guard only before that and then only with `allowWeakNetworkIsolation`), with capabilities the policy approves, ed25519 signatures or pinned hashes, limits and auto-disable. Verified by adversarial tests locally on Windows (Node.js 24 and 26). Not an OS sandbox. Trusted plugins (marked by an administrator) run in-process with full privileges.
 - **Digital Twin previews** (cycle 25; docs/previews.md): try a change on a served copy of a static project (127.0.0.1, capped, expiring) with a before/after audit; Next.js at source level.
 - **Remediation** (cycle 24; docs/remediation.md): typed changes to connected websites with stored diffs, approval of the exact plan, budget, verification and automatic rollback. Verified on fixture projects and a WordPress mock only.
 - **Framework adapters** (cycle 23; docs/adapters.md): static HTML and Next.js on local folders under allowed roots (verified on fixture projects), WordPress over REST with an Application Password (verified against a mock only). Typed changes planned as exact before/after edits, applied all-or-nothing, read back and reversible. Not yet used to change a site.
@@ -64,7 +66,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 ## What does not exist yet
 
-Everything listed as `not started` in the implementation matrix: social modules other than PublishPilot with Mastodon, ViralLab, lab performance and Core Web Vitals, analytics integrations (GA4, Bing), OAuth-based integrations other than Search Console, AI providers other than Anthropic, a plugin sandbox or catalogue.
+Everything listed as `not started` in the implementation matrix: social modules other than PublishPilot with Mastodon, ViralLab, lab performance and Core Web Vitals, analytics integrations (GA4, Bing), OAuth-based integrations other than Search Console, AI providers other than Anthropic, a plugin catalogue or plugin UI.
 
 ## Whole-project status (end of Phase D, 2026-12-23)
 

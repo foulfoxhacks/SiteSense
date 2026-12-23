@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { crawl, DEFAULT_USER_AGENT, robotsDirectives, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
-import { runAudit } from "@sitesense/site-audit";
+import { runAuditAsync } from "@sitesense/site-audit";
 import { analyzeDuplicates } from "@sitesense/duplicate-sense";
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
@@ -67,7 +67,7 @@ export async function analyzeCrawl(db: Db, workspaceId: string, crawlId: string)
   const c = await repo.getCrawl(db, workspaceId, crawlId);
   if (!c) throw new Error(`Crawl ${crawlId} not found`);
   const result = await loadCrawlResult(db, workspaceId, crawlId);
-  const findings = runAudit(result);
+  const findings = await runAuditAsync(result);
   await repo.deleteFindingsForCrawl(db, workspaceId, crawlId);
   const saved = await repo.saveFindings(db, workspaceId, c.websiteId, crawlId, findings);
 

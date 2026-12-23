@@ -445,6 +445,12 @@ importers:
       '@sitesense/adapters':
         specifier: workspace:*
         version: link:../adapters
+      '@sitesense/core':
+        specifier: workspace:*
+        version: link:../core
+      '@sitesense/crawling':
+        specifier: workspace:*
+        version: link:../crawling
       '@sitesense/integrations':
         specifier: workspace:*
         version: link:../integrations

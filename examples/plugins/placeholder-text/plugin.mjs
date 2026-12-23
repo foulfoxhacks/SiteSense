@@ -1,6 +1,6 @@
 // Example SiteSense plugin: flags pages whose title or main heading is still placeholder text.
 // Plain JavaScript with no imports, so it can be copied into SITESENSE_PLUGIN_DIR as is.
-// Plugins run inside SiteSense with its full privileges. Read a plugin before installing it.
+// It declares crawl.read and findings.emit in sitesense-plugin.json and runs isolated (docs/plugins.md).
 
 const PLACEHOLDER = /\b(lorem ipsum|todo|tbd|untitled( document)?|page title|coming soon)\b/i;
 

@@ -1,5 +1,5 @@
 # Current task
 
-**Phase E2, cycle 31: plugin isolation (plugins out of the server process, capability API)**
+**Phase E2, cycle 32: plugin health and decisions in the app and API, plugin signing CLI, worker end to end**
 
-Phase E1 (cycles 27 to 30) is done: PostgreSQL upgrades, backups and concurrent migrations; worker processes under contention, SIGKILL and stalls; the rendering Docker image and systemd checks in CI; MCP and email across processes. Open E1 items need the user (systemd on a host with sudo, a real SMTP provider, a third-party MCP client). Next: run plugins outside the server process with only the capabilities they declare (SECURITY_REVIEW, plugin SDK).
+Cycle 31 made untrusted plugins run isolated (own process, permission model, capabilities, signatures, limits, auto-disable) and verified it with adversarial tests (SECURITY_REVIEW S-32). Next: persist each process's plugin decisions and health so the app and `/api/v1` can show them (known issue 38), add `sitesense plugins keygen|sign|verify|hash`, and run an isolated plugin through a real crawl in a worker process.

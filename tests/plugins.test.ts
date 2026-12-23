@@ -12,7 +12,9 @@ import { crawl, type CrawlResult } from "@sitesense/crawling";
 import { runAudit, registerAuditCheck, listAuditChecks } from "@sitesense/site-audit";
 import { getAdapterFactory, startStaticServer, type StaticServer } from "@sitesense/adapters";
 import { getProvider } from "@sitesense/integrations";
-import { listLoadedPlugins, loadPlugins, PLUGIN_TRUST_WARNING, unloadPlugins } from "@sitesense/plugins";
+import { readdir } from "node:fs/promises";
+import { runAuditAsync } from "@sitesense/site-audit";
+import { hashPluginFiles, isolationSupport, listLoadedPlugins, loadPlugins as loadWithPolicy, parsePolicy, PLUGIN_TRUST_WARNING, treeHash, unloadPlugins } from "@sitesense/plugins";
 import { copyProject, hashTree, PROJECTS_DIR, removeDir } from "./fixtures/projects";
 
 const EXAMPLE = resolve(import.meta.dirname, "../examples/plugins/placeholder-text");
@@ -37,6 +39,18 @@ afterAll(async () => {
   await removeDir(base);
   expect(await hashTree(PROJECTS_DIR)).toBe(fixtureHash);
 });
+
+/**
+ * These tests cover trusted (in-process) plugins, which since cycle 31 need an administrator to mark
+ * them trusted and pin their files' hash. This loads every subfolder of `dir` that way.
+ */
+async function loadPlugins(dir: string) {
+  const plugins: Record<string, { trusted: true; sha256: string }> = {};
+  for (const d of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
+    if (d.isDirectory()) plugins[d.name] = { trusted: true, sha256: treeHash(await hashPluginFiles(join(dir, d.name))) };
+  }
+  return loadWithPolicy(dir, { policy: parsePolicy({ plugins }) });
+}
 
 async function pluginDir(plugins: Record<string, Record<string, string>>) {
   const dir = await mkdtemp(join(base, "dir-"));
@@ -65,6 +79,28 @@ describe("example plugin", () => {
     expect(after.filter((f) => !f.checkId.startsWith("plugin.")).map((f) => f.fingerprint).sort()).toEqual(builtIn.map((f) => f.fingerprint).sort());
     unloadPlugins();
     expect(runAudit(result).some((f) => f.checkId.startsWith("plugin."))).toBe(false);
+  });
+
+  it("runs isolated by default (untrusted) and finds the same placeholder on the same crawl", async () => {
+    const dir = await mkdtemp(join(base, "dir-"));
+    await cp(EXAMPLE, join(dir, "placeholder-text"), { recursive: true });
+    const [p] = await loadWithPolicy(dir, { policy: parsePolicy({ allowUnsigned: true, allowWeakNetworkIsolation: !isolationSupport().nativeNetworkDenial }) });
+    expect(p).toMatchObject({ name: "placeholder-text", mode: "isolated", error: null, checks: ["plugin.placeholder-text.title"], capabilities: { granted: ["crawl.read", "findings.emit"], denied: [] } });
+    // The synchronous audit does not run isolated checks; the asynchronous one (used by crawl analysis,
+    // previews and remediation checks) does.
+    expect(runAudit(result).some((f) => f.checkId.startsWith("plugin."))).toBe(false);
+    const mine = (await runAuditAsync(result)).filter((f) => f.checkId === "plugin.placeholder-text.title");
+    expect(mine).toHaveLength(1);
+    expect(mine[0]!.affectedUrls).toEqual([`${server.url}/about`]);
+    expect(mine[0]!.evidence).toEqual({ text: ["Lorem ipsum"] });
+  });
+
+  it("is refused under the default policy because it is not signed", async () => {
+    const dir = await mkdtemp(join(base, "dir-"));
+    await cp(EXAMPLE, join(dir, "placeholder-text"), { recursive: true });
+    const [p] = await loadWithPolicy(dir, { policy: parsePolicy({}) });
+    expect(p).toMatchObject({ mode: "refused", integrity: { status: "unsigned" } });
+    expect(p!.error).toMatch(/not signed/);
   });
 
   it("states the trust model plainly", () => {

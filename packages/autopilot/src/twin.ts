@@ -10,7 +10,7 @@
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import { crawl } from "@sitesense/crawling";
-import { runAudit, type Finding } from "@sitesense/site-audit";
+import { runAuditAsync, type Finding } from "@sitesense/site-audit";
 import {
   applyEdits, auditDiff, closePreview, conflicts, copyToTwin, getAdapterFactory, listPreviews, opPath, openPreview, confinedFetch, previewLimits, removeTwin, revealedPaths, twinsDir, type PatchOp,
 } from "@sitesense/adapters";
@@ -79,7 +79,7 @@ export async function previewRemediationJob(db: Db, job: { workspaceId: string; 
     served = true;
     const audit = async () => {
       const result = await crawl({ startUrl: `${preview.url}/`, maxPages: ctx.maxPages ?? Number(env.SITESENSE_PREVIEW_MAX_PAGES ?? 200), maxDepth: 10, concurrency: 4, perHostDelayMs: 0, allowPrivateNetwork: true, checkExternalLinks: false, retries: 0, timeoutMs: 10_000, fetchImpl: confinedFetch(preview.url), signal: ctx.signal });
-      return { result, findings: runAudit(result) };
+      return { result, findings: await runAuditAsync(result) };
     };
     const before = await audit();
     await applyEdits(adapter, r.edits);
