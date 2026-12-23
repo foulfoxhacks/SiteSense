@@ -3,7 +3,7 @@ import { startTransition, useActionState, useState } from "react";
 import { PATCH_LABELS, type PatchKind } from "@sitesense/adapters/ops";
 import type { FormState } from "@/app/app/actions";
 import {
-  approveRemediationAction, cancelRemediationAction, proposeRemediationAction, rejectRemediationAction, removeSiteConnectionAction, rollbackRemediationAction, saveSiteConnectionAction,
+  approveRemediationAction, cancelRemediationAction, previewRemediationAction, proposeRemediationAction, rejectRemediationAction, removeSiteConnectionAction, rollbackRemediationAction, saveSiteConnectionAction,
 } from "@/app/app/remediation/actions";
 import { buttonClass, inputClass, labelClass } from "./ui";
 
@@ -147,11 +147,11 @@ export function ReviewRemediationForms({ id, fingerprint }: { id: string; finger
   );
 }
 
-export function RemediationAction({ id, kind }: { id: string; kind: "cancel" | "rollback" }) {
-  const [state, run, pending] = useActionState<FormState, FormData>(kind === "cancel" ? cancelRemediationAction : rollbackRemediationAction, undefined);
+export function RemediationAction({ id, kind }: { id: string; kind: "cancel" | "rollback" | "preview" }) {
+  const [state, run, pending] = useActionState<FormState, FormData>(kind === "cancel" ? cancelRemediationAction : kind === "preview" ? previewRemediationAction : rollbackRemediationAction, undefined);
   return (
     <form onSubmit={submitWith(run, { id })} className="space-y-2">
-      <button className={kind === "rollback" ? buttonClass.danger : buttonClass.secondary} disabled={pending} type="submit">{kind === "cancel" ? "Cancel this change" : "Roll back"}</button>
+      <button className={kind === "rollback" ? buttonClass.danger : buttonClass.secondary} disabled={pending} type="submit">{kind === "cancel" ? "Cancel this change" : kind === "preview" ? "Preview on a copy" : "Roll back"}</button>
       <Feedback state={state} />
     </form>
   );

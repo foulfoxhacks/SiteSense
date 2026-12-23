@@ -1,3 +1,3 @@
 # Current task
 
-Phase D. Cycles 23 (framework adapters) and 24 (remediation with rollback and verification) are done. Next: cycle 25, Digital Twin previews (roadmap 21): a copy of a static or Next.js project in the data dir, served by the safe static server on 127.0.0.1 (time-limited, capped, cleaned up), crawled and audited, with a before/after audit diff on the remediation page. WordPress twins need a staging site (documented).
+Phase D. Cycles 23 (framework adapters), 24 (remediation) and 25 (Digital Twin previews) are done. Next: cycle 26, MCP server and plugin SDK (roadmap 22): read tools and gated action tools (start a crawl, propose a remediation, never approve) authenticated with SiteSense API keys, scoped by the same permissions, every call audited, over stdio and Streamable HTTP; a plugin SDK for audit checks, integration providers and adapters loaded from a configured local folder, with an explicit trust warning and one example plugin.

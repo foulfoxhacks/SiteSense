@@ -158,3 +158,11 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - **The snapshot is the plan's "before" content**, checked against the site immediately before writing. If the site changed since planning, the job writes nothing. Rollback writes only if the site still holds exactly what SiteSense wrote.
 - **Verification has two levels.** The adapter's own read of each page is always checked. Live verification, per site connection, fetches the pages with the crawler's SSRF-safe fetch and extraction and runs the audit on just those pages before and after. Site-level checks are excluded, and findings on pages that became indexable are reported, not treated as regressions.
 - **Failure injection without product hooks.** Tests register a fault-injecting adapter through `registerAdapter`, the same API plugins use. No test-only branches in product code.
+
+## TD-24: Digital Twins are served copies for static sites only (2026-12-23)
+
+- **Static HTML is copied and served** by SiteSense's own static server on 127.0.0.1 (GET/HEAD, confined, no dot files, sandbox CSP). The plan's edits are applied to the copy with the same adapter, so the preview tests exactly the approved edits.
+- **Next.js is not built.** `next build` executes the project's configuration, plugins and data fetching with SiteSense's privileges, needs its dependencies installed (and possibly network access), and takes minutes. That is arbitrary code execution from a folder an admin pointed at. Next.js previews are source-level instead: the adapter's reading of each changed page before and after, on a copy.
+- **WordPress needs a staging site.** Copying a WordPress site (database, uploads, plugins) is out of scope; a staging site can be connected as its own website.
+- **Crawls stay on the copy.** The crawler receives a `fetchImpl` that rejects any other origin, because the copy's pages and robots.txt still name the live site (canonical URLs, sitemaps).
+- **Lifecycle in the worker process.** Previews are in-process (a cap, a timer that closes the server and deletes the copy). A stopped worker's copies are swept at the next worker start. Previews do not survive restarts.

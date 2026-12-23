@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import * as repo from "@sitesense/database";
-import { approveRemediation, cancelRemediation, proposeRemediation, rejectRemediation, requestRollback, saveSiteConnection, type Person } from "@sitesense/autopilot";
+import { approveRemediation, cancelRemediation, proposeRemediation, rejectRemediation, requestPreview, requestRollback, saveSiteConnection, type Person } from "@sitesense/autopilot";
 import { db } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import type { FormState } from "../actions";
@@ -118,6 +118,18 @@ export async function rollbackRemediationAction(_: FormState, fd: FormData): Pro
     await requestRollback(await db(), ws, who, id);
     refresh(id);
     return { ok: "Rolling back. If the site changed since, nothing is written and this page says so." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function previewRemediationAction(_: FormState, fd: FormData): Promise<FormState> {
+  try {
+    const { ws, who } = await person();
+    const id = str(fd, "id");
+    await requestPreview(await db(), ws, who, id);
+    refresh(id);
+    return { ok: "Preview queued. Reload the page in a minute for the result." };
   } catch (e) {
     return fail(e);
   }

@@ -2,6 +2,14 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 25 (2026-12-23): Digital Twin previews (Phase D item 21)
+
+- **`@sitesense/adapters` twin.ts**: `copyToTwin` (into `<data dir>/twins`; skips links, dot files, node_modules and build folders; capped at 20,000 files / 200 MB), `removeTwin` (only inside the twins folder), `sweepTwins` (leftovers, at worker start), preview servers on 127.0.0.1 with a cap (`SITESENSE_PREVIEW_MAX`, default 3) and time limit (`SITESENSE_PREVIEW_TTL_MINUTES`, default 30) after which the copy is deleted; `confinedFetch` so a preview crawl never requests another host.
+- **`packages/autopilot/src/twin.ts`**: `requestPreview` (project.write; not for WordPress or applied changes) and the `remediation.preview` job: copy, stale check, crawl and audit, apply the plan to the copy, crawl and audit again, store the diff on the remediation. Next.js: source-level page metadata before and after, no build.
+- **verify.ts**: "revealed" now covers pages the audit could not check before (blocked by robots.txt, not reached, not HTML, noindex). Found in the browser check: unblocking robots.txt listed long-standing problems as new.
+- **UI**: "Preview on a copy" panel on the change page (resolved, new and revealed findings; link to the copy while it is open).
+- **Docs**: docs/previews.md; capability matrix (Digital Twin previews split from ViralLab), TD-24, S-27, KNOWN_ISSUES 31.
+
 ## Cycle 24 (2026-12-23): remediation with rollback and verification (Phase D item 20)
 
 - **Migration 0016**: `site_connections` (one per website: adapter kind, folder or WordPress connection, live verification), `remediations` (ops, edits with full before/after, refusals, notes, fingerprint, decision, snapshot, verification), `remediation_approvals` (person or policy, bound to a fingerprint); all in backups. Budget kind `remediations` (0 by default, backfilled for existing workspaces).

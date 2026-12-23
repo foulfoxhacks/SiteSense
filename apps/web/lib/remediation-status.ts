@@ -9,5 +9,5 @@ export const REMEDIATION_ACTION_TEXT: Record<string, string> = {
   "remediation.propose": "proposed", "remediation.approve": "approved", "remediation.reject": "rejected", "remediation.cancel": "cancelled", "remediation.cancel-requested": "asked to stop",
   "remediation.apply-start": "started applying", "remediation.written": "wrote the change", "remediation.verifying": "started verifying", "remediation.applied": "verified: applied",
   "remediation.rolled-back": "rolled back", "remediation.rollback-request": "asked for a rollback", "remediation.rollback-refused": "refused the rollback", "remediation.rollback-failed": "rollback failed",
-  "remediation.failed": "failed", "remediation.cancelled": "cancelled while applying", "remediation.refused": "refused: no valid approval for this plan", "remediation.abandoned": "interrupted",
+  "remediation.failed": "failed", "remediation.cancelled": "cancelled while applying", "remediation.refused": "refused: no valid approval for this plan", "remediation.abandoned": "interrupted", "remediation.preview-request": "asked for a preview on a copy",
 };

@@ -14,6 +14,33 @@ export const dynamic = "force-dynamic";
 
 const fmt = (d: Date | null) => (d ? `${d.toISOString().slice(0, 16).replace("T", " ")} UTC` : "");
 type Brief = { checkId: string; severity: string; title: string; urls: string[] };
+type PageView = { title: string | null; description: string | null; canonical: string | null; robots: string | null; jsonLdTypes: string[] } | null;
+interface PreviewView { status?: string; kind?: string; url?: string; expiresAt?: string; reason?: string; note?: string; at?: string; pagesBefore?: number; pagesAfter?: number; findingsBefore?: number; findingsAfter?: number; resolved?: Brief[]; introduced?: Brief[]; revealed?: Brief[]; pages?: Array<{ path: string; before: PageView; after: PageView }> }
+const pageLine = (p: PageView) => p ? [p.title !== null ? `title "${p.title}"` : "no title", p.description ? `description "${p.description}"` : "no description", p.canonical ? `canonical ${p.canonical}` : "no canonical", p.robots ? `robots ${p.robots}` : null].filter(Boolean).join("; ") : "page not found";
+
+function PreviewPanel({ p }: { p: PreviewView }) {
+  if (p.status === "queued") return <p className="text-[13px]">Preview queued {p.at ? fmt(new Date(p.at)) : ""}. Reload the page in a minute.</p>;
+  if (p.status === "failed" || p.status === "unsupported") return <p role="alert" className="break-words text-[13px] text-critical">Preview {p.status === "failed" ? "failed" : "not available"}: {p.reason}</p>;
+  if (p.kind === "source") return (
+    <div className="space-y-2 text-[13px]">
+      <p className="text-muted">{p.note}</p>
+      <ul className="space-y-2">{(p.pages ?? []).map((x) => <li key={x.path} className="break-words"><span className="font-mono">{x.path}</span><br />Before: {pageLine(x.before)}<br />After: {pageLine(x.after)}</li>)}</ul>
+    </div>
+  );
+  const live = p.expiresAt && new Date(p.expiresAt).getTime() > Date.now();
+  return (
+    <div className="space-y-2 text-[13px]">
+      <p>Copy crawled before and after the change: {p.pagesBefore} and {p.pagesAfter} pages, {p.findingsBefore} and {p.findingsAfter} audit findings ({p.at ? fmt(new Date(p.at)) : ""}).</p>
+      {live ? <p className="break-words">Open the copy with the change at <a className="underline" href={p.url} rel="noopener noreferrer">{p.url}</a> (this computer only, until {fmt(new Date(p.expiresAt!))}).</p> : <p className="text-muted">The preview server has closed and the copy was deleted.</p>}
+      {!!p.resolved?.length && <div><p className="font-medium">Resolved by the change</p>{briefList(p.resolved)}</div>}
+      {!!p.introduced?.length && <div><p className="font-medium text-critical">New findings after the change</p>{briefList(p.introduced)}</div>}
+      {!!p.revealed?.length && <div><p className="font-medium">Found on pages the audit could not check before (blocked, not reached or noindex): existing problems</p>{briefList(p.revealed)}</div>}
+      {!p.resolved?.length && !p.introduced?.length && !p.revealed?.length && <p className="text-muted">The audit of the copy found no difference.</p>}
+      <p className="text-[12px] text-muted">{p.note}</p>
+    </div>
+  );
+}
+
 interface Verification { ok?: boolean; method?: string; differences?: string[]; regressions?: Brief[]; live?: { resolved: Brief[]; introduced: Brief[]; revealed?: Brief[] } | null; at?: string; before?: Brief[] }
 
 function Diff({ before, after }: { before: string | null; after: string | null }) {
@@ -78,6 +105,15 @@ export default async function RemediationDetail({ params }: { params: Promise<{ 
           {approver ? <ReviewRemediationForms id={r.id} fingerprint={r.fingerprint} /> : <p className="text-[13px] text-muted">An owner or admin has to approve or reject this change. API keys and agents cannot approve changes.</p>}
         </Panel>
       )}
+      {(["awaiting_approval", "approved"].includes(r.status) && r.adapter !== "wordpress") || r.preview ? (
+        <Panel title="Preview on a copy" className="mb-5">
+          <div className="space-y-3">
+            {r.preview ? <PreviewPanel p={r.preview as PreviewView} /> : <p className="text-[13px] text-muted">Copies the project into SiteSense's data folder, crawls and audits the copy, applies this change to the copy, and audits it again. The real site is not touched.</p>}
+            {["awaiting_approval", "approved"].includes(r.status) && r.adapter !== "wordpress" && s.can("project.write") && <RemediationAction id={r.id} kind="preview" />}
+          </div>
+        </Panel>
+      ) : null}
+      {r.adapter === "wordpress" && r.status === "awaiting_approval" && <p className="mb-5 text-[13px] text-muted">Previews of WordPress changes need a staging site: connect the staging site as its own website and propose the change there first.</p>}
       {(canCancel || (r.status === "applied" && approver)) && (
         <Panel title="Change" className="mb-5">
           <div className="flex flex-wrap gap-4">
@@ -96,7 +132,7 @@ export default async function RemediationDetail({ params }: { params: Promise<{ 
             {v.live && <>
               {v.live.resolved.length > 0 && <div><p className="font-medium">Audit findings resolved on the changed pages</p>{briefList(v.live.resolved)}</div>}
               {v.live.introduced.length > 0 && <div><p className="font-medium">Audit findings that appeared</p>{briefList(v.live.introduced)}</div>}
-              {!!v.live.revealed?.length && <div><p className="font-medium">Found on pages that became indexable (they existed before; the audit skips noindex pages)</p>{briefList(v.live.revealed)}</div>}
+              {!!v.live.revealed?.length && <div><p className="font-medium">Found on pages the audit could not check before (blocked, not reached or noindex): existing problems</p>{briefList(v.live.revealed)}</div>}
               {!v.live.resolved.length && !v.live.introduced.length && !v.live.revealed?.length && <p className="text-muted">The audit of the changed pages found no difference.</p>}
             </>}
           </div>

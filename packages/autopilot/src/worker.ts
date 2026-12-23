@@ -15,6 +15,8 @@ import { deliverWebhook } from "./webhooks";
 import { deliverEmail } from "./email";
 import { deliverChat } from "./chat";
 import { applyRemediationJob, rollbackRemediationJob, settleAbandonedRemediation } from "./remediation";
+import { previewRemediationJob, REMEDIATION_PREVIEW_JOB } from "./twin";
+import { previewLimits, sweepTwins, twinsDir } from "@sitesense/adapters";
 
 export interface JobContext { signal: AbortSignal; heartbeat: () => Promise<void> }
 export type JobHandler = (db: Db, job: repo.ClaimedJob, ctx: JobContext) => Promise<unknown>;
@@ -47,6 +49,7 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read site credentials");
     return applyRemediationJob(db, job, { secretKey, signal: ctx.signal });
   },
+  [REMEDIATION_PREVIEW_JOB]: (db, job, ctx) => previewRemediationJob(db, job, { signal: ctx.signal }),
   [repo.REMEDIATION_ROLLBACK_JOB]: (db, job) => {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read site credentials");
@@ -146,6 +149,8 @@ export async function runWorker(o: WorkerOptions) {
   if (o.register !== false) await repo.registerWorker(o.db, { id: o.workerId, hostname: hostname(), pid: process.pid, jobTypes: JOB_TYPES, version: o.version ?? "0.1.0" });
   let lastTick = 0;
   log.info("worker.start");
+  // Twin copies left by a stopped process (their preview servers died with it).
+  void sweepTwins(twinsDir(), previewLimits().ttlMs).catch(() => undefined);
   while (!o.signal.aborted) {
     o.onHeartbeat?.();
     try {

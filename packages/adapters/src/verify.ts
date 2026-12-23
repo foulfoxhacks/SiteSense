@@ -111,16 +111,19 @@ const isNoindex = (p: CrawlPage) => {
   for (const x of directives(p.headers["x-robots-tag"] ?? null)) d.add(x);
   return d.has("noindex") || d.has("none");
 };
-/** Pages (by path) that were noindex before and are indexable after: the audit skipped them before. */
+/**
+ * Pages (by path) the audit could not judge before and can after: not reached, blocked by robots.txt,
+ * not an HTML 200, or noindex before; an indexable HTML page after.
+ */
 export function revealedPaths(before: CrawlPage[], after: CrawlPage[]) {
   const path = (u: string) => new URL(u).pathname;
-  const was = new Set(before.filter((p) => p.extract && isNoindex(p)).map((p) => path(p.finalUrl)));
-  return new Set(after.filter((p) => p.extract && !isNoindex(p) && was.has(path(p.finalUrl))).map((p) => path(p.finalUrl)));
+  const audited = new Set(before.filter((p) => p.extract && !p.blockedByRobots && !isNoindex(p)).map((p) => path(p.finalUrl)));
+  return new Set(after.filter((p) => p.extract && !p.blockedByRobots && !isNoindex(p) && !audited.has(path(p.finalUrl))).map((p) => path(p.finalUrl)));
 }
 
 /**
- * introduced: new findings. revealed: new findings only on pages that became indexable, where the audit
- * did not look before; they existed already, so they are reported but are not regressions.
+ * introduced: new findings. revealed: new findings only on pages the audit could not judge before
+ * (see revealedPaths); they existed already, so they are reported but are not regressions.
  */
 export interface AuditDiff { resolved: Finding[]; introduced: Finding[]; revealed: Finding[]; persisting: number }
 const SEVERE = new Set(["critical", "high", "medium"]);
