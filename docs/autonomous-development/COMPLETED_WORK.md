@@ -2,6 +2,29 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 19 (2026-12-23): AI provider abstraction, Anthropic first (Phase C item 14)
+
+- **`@sitesense/integrations` Anthropic provider** on the integration contract:
+  - written with plain `fetch` against the Messages API (`anthropic-version: 2026-10-21`; shapes checked in the official docs on 2026-12-23);
+  - the key is encrypted in the integrations store;
+  - model and prices are configurable, with list prices as defaults, including Haiku 5.5's long-prompt tier;
+  - health uses the free Models API;
+  - retries follow the documented rules (`x-should-retry`, `retry-after`, 0.5 to 8 s backoff with jitter, no retry on a spend cap);
+  - timeout per attempt.
+- **New package `@sitesense/ai`**: `generate()` handles "not connected" as a result, reserves the worst case against the `ai_tokens` and new `ai_cost_cents` budgets, settles to real usage, logs every call, and labels output with provenance.
+- **Migration 0012**: the `ai_calls` table (in backups) and the `ai_cost_cents` budget for existing workspaces (0).
+- **Settings → AI**:
+  - status "Built, needs an Anthropic API key to connect";
+  - connect form that keeps input after a refused submit;
+  - connections, with check, turn off and remove;
+  - budgets, 30-day usage and recent calls;
+  - a budgeted test prompt.
+- **`SITESENSE_ANTHROPIC_BASE_URL`** for a gateway or the local mock, and `scripts/anthropic-mock-server.ts`.
+- **Bugs found while testing**:
+  - Custom prices showed float noise (0.30000000000000004); fixed by rounding the derived cache prices.
+  - Costs under $0.0001 showed as "$0.0000"; they now show as "under $0.0001".
+- **Docs**: docs/ai.md, configuration, capability matrix ("implemented, not verified against Anthropic"), INTEGRATION_STATUS research record, TD-18, S-21.
+
 ## Cycle 18 (2026-12-23): ConversionPilot, first-party events and experiments (Phase C item 18)
 
 - New package `@sitesense/conversion-pilot`:

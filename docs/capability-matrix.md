@@ -17,7 +17,7 @@ States:
 | Duplicates | DuplicateSense | working | Exact and near duplicates, clusters, canonical candidates, page power, exports. No semantic embeddings. |
 | AutoPilot | Policy engine and action lifecycle | working | Autonomy, rules, risk caps, budgets, approvals, events, retries, verification, Growth Memory, scheduled recrawls. |
 | AutoPilot | Website remediation | not built | No operation changes a website. |
-| AutoPilot | AI providers | not built | No LLM integration; everything is deterministic. |
+| AutoPilot | AI providers (Anthropic) | partial | **Implemented, not verified against Anthropic**: tested only against a local mock of the documented Messages API; needs an Anthropic API key to connect. Encrypted key, configurable model and prices, `ai_tokens` and `ai_cost_cents` budgets (0 by default), every call logged (prompt hash, model, tokens, cost, latency, outcome), timeouts and retries. Other providers not built. See [ai.md](ai.md). |
 | Platform | Auth, RBAC, workspaces, API keys | working | |
 | Platform | REST API | partial | Read endpoints, crawl creation, exports, OpenAPI, outbound webhooks. |
 | Platform | Job queue (Execution Fabric) | working | PostgreSQL queue in place of BullMQ/Redis: leases with fencing, idempotency keys, concurrency keys, cooperative cancellation, worker registry, single scheduler. Tested on PostgreSQL 17 with multiple worker processes. Rate quotas (N starts per period per key) across workers; webhook and email deliveries use one per connection. |

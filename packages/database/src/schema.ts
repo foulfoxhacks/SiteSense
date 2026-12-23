@@ -3,7 +3,7 @@
  * Every tenant-owned table carries workspace_id; repository functions always filter on it.
  */
 import { sql } from "drizzle-orm";
-import { boolean, date, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, date, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -132,12 +132,44 @@ export const policyRules = pgTable("policy_rules", {
 export const resourceBudgets = pgTable("resource_budgets", {
   id: id(),
   workspaceId: ws(),
-  kind: text("kind", { enum: ["crawl_pages", "ai_tokens", "api_calls", "publish_posts", "experiments", "render_pages"] }).notNull(),
+  kind: text("kind", { enum: ["crawl_pages", "ai_tokens", "ai_cost_cents", "api_calls", "publish_posts", "experiments", "render_pages"] }).notNull(),
   period: text("period", { enum: ["day", "month"] }).notNull().default("day"),
   limit: integer("limit").notNull(),
   used: integer("used").notNull().default(0),
   periodStart: timestamp("period_start", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("budgets_ws_kind_uq").on(t.workspaceId, t.kind)]);
+
+// ---- AI provider calls ---------------------------------------------------------
+/**
+ * One row per request to an AI provider, and per request refused before it was sent (budget, not
+ * connected). Prompts are not stored: only their SHA-256, so a call can be matched to its input
+ * without keeping crawled content or drafts twice.
+ */
+export const aiCalls = pgTable("ai_calls", {
+  id: id(),
+  workspaceId: ws(),
+  connectionId: uuid("connection_id").references(() => integrations.id, { onDelete: "set null" }),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  /** What the call was for, such as "contentforge.meta" or "connection.test". */
+  purpose: text("purpose").notNull(),
+  promptHash: text("prompt_hash").notNull(),
+  outcome: text("outcome", { enum: ["ok", "refused", "budget", "not-connected", "rate-limited", "timeout", "error"] }).notNull(),
+  stopReason: text("stop_reason"),
+  errorType: text("error_type"),
+  errorMessage: text("error_message"),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+  cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+  /** Cost in millionths of a US dollar, from the connection's prices. */
+  costMicroUsd: bigint("cost_micro_usd", { mode: "number" }).notNull().default(0),
+  latencyMs: integer("latency_ms").notNull().default(0),
+  attempts: integer("attempts").notNull().default(0),
+  requestId: text("request_id"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [index("ai_calls_ws_time").on(t.workspaceId, t.createdAt)]);
 
 // ---- Crawling ------------------------------------------------------------------
 export const crawls = pgTable("crawls", {

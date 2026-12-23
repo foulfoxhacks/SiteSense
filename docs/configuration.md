@@ -19,6 +19,7 @@ All settings are environment variables. The CLI reads `.env` from the current di
 | `SITESENSE_PUBLIC_URL` | unset | web, worker | Base URL of the web app, for example `https://sitesense.example.com`. Email notifications then contain full links; without it they name the page path. Search Console needs it for its redirect URI. |
 | `SITESENSE_GOOGLE_CLIENT_ID` | unset | web, worker | Google OAuth client ID (Web application) for Search Console. See [search-console.md](search-console.md). |
 | `SITESENSE_GOOGLE_CLIENT_SECRET` | unset | web, worker | Its client secret. |
+| `SITESENSE_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | web, worker | Sends AI calls to another origin, such as your own API gateway or the local mock (`scripts/anthropic-mock-server.ts`). The API key is sent there. See [ai.md](ai.md). |
 | `NODE_EXTRA_CA_CERTS` | unset | worker, web | Standard Node.js setting: a PEM file of extra trusted CAs. Use it when your SMTP server has a certificate from a private CA. |
 | `SITESENSE_TEST_PG_URL` | unset | tests | Runs the database tests against a real PostgreSQL server; each test file gets its own database. |
 | `SITESENSE_PG_BIN` | bundled binaries | `scripts/pg-test-server.ts` | Directory holding `initdb` and `postgres` for the local test server. |

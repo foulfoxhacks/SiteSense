@@ -2,6 +2,7 @@ import type { IntegrationProvider, PlannedProvider, ProviderEntry } from "./cont
 import { webhookProvider } from "./providers/webhook";
 import { smtpProvider } from "./providers/smtp";
 import { searchConsoleProvider } from "./providers/search-console";
+import { anthropicProvider } from "./providers/anthropic";
 
 const planned = (id: string, name: string, category: PlannedProvider["category"], requirement: string): PlannedProvider => ({ kind: "planned", id, name, category, requirement });
 
@@ -15,6 +16,7 @@ const BUILT_IN: readonly ProviderEntry[] = [
   webhookProvider,
   smtpProvider,
   searchConsoleProvider,
+  anthropicProvider,
   planned("bing-webmaster", "Bing Webmaster Tools", "search-data", "A Bing Webmaster API key."),
   planned("google-analytics", "Google Analytics 4", "analytics", "A Google Cloud OAuth client with Analytics access."),
   planned("github", "GitHub", "developer", "A GitHub App or token."),
@@ -23,7 +25,6 @@ const BUILT_IN: readonly ProviderEntry[] = [
     .map(([id, name]) => planned(id, name, "social", NEEDS_DEV_ACCESS)),
   planned("discord", "Discord", "community", "A Discord bot token or incoming webhook."),
   planned("telegram", "Telegram", "community", "A Telegram bot token."),
-  planned("anthropic", "Anthropic", "ai", "An API key and an agreed spending limit (it costs money)."),
   planned("openai", "OpenAI", "ai", "An API key and an agreed spending limit (it costs money)."),
   planned("google-gemini", "Google Gemini", "ai", "An API key and an agreed spending limit (it costs money)."),
   planned("openrouter", "OpenRouter", "ai", "An API key and an agreed spending limit (it costs money)."),

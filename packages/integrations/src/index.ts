@@ -12,3 +12,8 @@ export {
   type SearchConsoleSetup, type SearchConsoleSettings, type AnalyticsRow, type AnalyticsQuery, type SiteEntry, type GoogleEndpoints,
 } from "./providers/search-console";
 export { OAuthError, pkcePair, authorizationUrl, exchangeCode, refreshAccessToken, revokeToken, type OAuthEndpoints, type OAuthClient, type TokenSet } from "./providers/oauth2";
+export {
+  anthropicProvider, anthropicSettings, anthropicMessages, anthropicModelInfo, anthropicEndpoints, configureAnthropicForTests, costMicroUsd, backoffMs,
+  ANTHROPIC_PROVIDER, ANTHROPIC_VERSION, ANTHROPIC_MODELS, ANTHROPIC_PRICES_CHECKED, ANTHROPIC_PRICES_SOURCE, DEFAULT_ANTHROPIC_MODEL, MAX_OUTPUT_TOKENS_LIMIT, MAX_RETRIES,
+  type AnthropicSettings, type AnthropicModel, type ModelPricing, type MessagesResult, type MessagesRequest, type Usage, type AnthropicErrorKind,
+} from "./providers/anthropic";

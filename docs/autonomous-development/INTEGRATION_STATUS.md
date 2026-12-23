@@ -1,6 +1,6 @@
 # Integration status
 
-No third-party integration is connected. Google Search Console is built and verified against a local mock only. Outbound webhooks and SMTP email are the only external delivery, and they go only to endpoints and mail servers a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
+No third-party integration is connected. Google Search Console and Anthropic are built and verified against local mocks only. Outbound webhooks and SMTP email are the only external delivery, and they go only to endpoints and mail servers a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
 
 | Integration | Needed for | Requirement | Status |
 |---|---|---|---|
@@ -10,7 +10,7 @@ No third-party integration is connected. Google Search Console is built and veri
 | Google Search Console | keywords, rankings | Google Cloud OAuth client (`SITESENSE_GOOGLE_CLIENT_ID`/`SECRET`, `SITESENSE_PUBLIC_URL`) and a verified property; **the user has to create the client** | **implemented, verified against a local mock of Google's documented API only** (cycle 14); never run against Google |
 | Bing Webmaster Tools | search data | API key; **user approval needed** | not started |
 | Google Analytics 4 | conversion, traffic | OAuth; **user approval needed** | not started |
-| Anthropic API | ContentForge, AnswerSense | API key; spending limit agreed with the user; **approval needed (costs money)** | not started |
+| Anthropic API | AI provider abstraction, ContentForge, AnswerSense | an API key from the user's Anthropic organization and agreed `ai_tokens` / `ai_cost_cents` limits; **approval needed (costs money)** | **implemented, not verified against Anthropic** (cycle 19): tested only against `tests/fixtures/anthropic-mock.ts`, which follows the documented shapes; never called the real API |
 | GitHub | developer growth | GitHub App or token | not started |
 | Social platforms (14) | social modules | official developer access per platform; publishing always needs human approval | not started |
 | Playwright / Chromium | JavaScript rendering | `playwright-core` 1.66.1 (npm) and Chrome Headless Shell 161.0.8219.4 via Playwright's installer (approved 2026-12-23) | implemented; verified against local fixture sites (local and CI) |
@@ -37,3 +37,20 @@ Research record: each integration gets a section here before implementation, cov
   - The site resource's fields were not on the sites.list page. `siteUrl` and `permissionLevel` (siteOwner, siteFullUser, siteRestrictedUser, siteUnverifiedUser) are taken from the API's resource reference as remembered, and need checking against Google.
 - Data-use: the data belongs to the property owner; SiteSense stores it in the workspace and shows it only to its members.
 - Verification: `tests/search-console.test.ts` against `tests/fixtures/google-mock.ts`. Real verification needs an OAuth client the user creates; nothing was registered.
+
+## Anthropic (cycle 19)
+
+- **Docs consulted** (2026-12-23):
+  - platform.claude.com/docs/en/api/errors (status codes, error body, `request-id`, `x-should-retry`, `retry-after`, `error.details.error_code`);
+  - api/versioning and api/migration-2026-10-21 (`anthropic-version: 2026-10-21`; sampling parameters removed; a key in `x-api-key` is still accepted);
+  - about-claude/pricing (per-model prices, cache multipliers, the Haiku 5.5 long-prompt tier).
+- **Auth**: API key in `x-api-key`, stored encrypted.
+- **Health**: `GET /v1/models/{model}`, which is free.
+- **Rate limits**: honoured through `retry-after`; a spend-cap 429 is not retried.
+- **Decision**: plain `fetch`, no SDK (TD-18).
+- **Limitations**: non-streaming only (output up to 16,000 tokens); no prompt caching or batches yet; verified against a mock only.
+- **To verify for real**, the user would:
+  1. create a key;
+  2. set small budgets;
+  3. add the connection under Settings → AI;
+  4. choose Check connection and Send test prompt.

@@ -88,6 +88,15 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - After a successful `gsc.sync`, one notification is sent per website and week. It is deduplicated by `rank:<websiteId>:<last day>` over all time, not just notify()'s one-day window, so daily re-syncs of the same week do not repeat it. A failing check is logged and does not fail the sync, because a retry would fetch everything again.
 - The daily sync is proposed by the scheduler tick and governed by policy. The new default rule for new workspaces is added to existing ones by a data-only migration (`0009_gsc_sync_policy.sql`, hand-written; its snapshot copies 0008). The migration skips any workspace that already has a `gsc.sync` rule, so an admin's choice is kept.
 
+## TD-18: AI provider abstraction and the Anthropic adapter (2026-12-23)
+
+- **Plain `fetch` instead of `@anthropic-ai/sdk`.** The prompt for this phase asked for no new dependency where avoidable. The adapter needs one endpoint (Messages, non-streaming) and one free check (Models). It implements the documented retry rules itself: `x-should-retry`, `retry-after`, 0.5 to 8 s exponential backoff with jitter, 2 retries, and no retry on `enforced_spend_limit_reached`. Revisit if streaming, tool use or batches are needed; the SDK handles those better.
+- **API version `2026-10-21`.** It is current per the docs. It rejects `temperature`, `top_p` and `top_k`, which SiteSense does not send. The key goes in `x-api-key`, which the API still accepts.
+- **Default model `claude-opus-5-6`**; Sonnet 5.6 and Haiku 5.5 are offered; any other ID needs prices. Default prices were taken from the pricing page on 2026-12-23 and are configurable per connection.
+- **Budgets: reserve, then settle.** The worst case (prompt at 3 characters per token, plus `max_tokens`) is reserved atomically, so concurrent calls cannot overspend, then corrected to the reported usage. `ai_cost_cents` is a new budget kind. Cents are charged from the day's running total of exact micro-dollar costs, so small calls are not each rounded up to a cent.
+- **`ai_calls` stores no prompt text**, only a SHA-256, to avoid a second copy of crawled content and drafts. Callers that need the output store it themselves, with provenance (ContentForge, cycle 20).
+- **Provider-neutral entry point** (`generate()` in `@sitesense/ai`). Adding OpenAI or others means a new adapter and connection type; callers do not change.
+
 ## TD-17: ConversionPilot privacy and statistics choices (2026-12-23)
 
 - **No IP storage at all**, rather than truncated IPs. Nothing in the reports needs a location, and a truncated address is still personal data in many readings. The address is used only as a rate-limit key, which `rate_limits` stores as a SHA-256 hash that expires.

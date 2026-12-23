@@ -63,7 +63,7 @@ export type Principal =
 export const ROLES = ["owner", "admin", "editor", "viewer"] as const;
 export type Role = (typeof ROLES)[number];
 
-export type BudgetKind = "crawl_pages" | "ai_tokens" | "api_calls" | "publish_posts" | "experiments" | "render_pages";
+export type BudgetKind = "crawl_pages" | "ai_tokens" | "ai_cost_cents" | "api_calls" | "publish_posts" | "experiments" | "render_pages";
 
 export interface BudgetState {
   kind: BudgetKind;

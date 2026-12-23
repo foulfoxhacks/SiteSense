@@ -18,6 +18,7 @@ export type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
 export const DEFAULT_BUDGETS: Array<{ kind: BudgetKind; limit: number }> = [
   { kind: "crawl_pages", limit: 5000 },
   { kind: "ai_tokens", limit: 0 },
+  { kind: "ai_cost_cents", limit: 0 },
   { kind: "api_calls", limit: 10000 },
   { kind: "publish_posts", limit: 0 },
   { kind: "experiments", limit: 2 },

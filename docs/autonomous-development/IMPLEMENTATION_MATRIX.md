@@ -44,7 +44,7 @@ Code existing is not completion.
 | LinkPilot | not started | |
 | Search Console / Bing / GA | not started | need OAuth credentials |
 | ContentForge, AnswerSense | not started | need AI provider |
-| AI providers | not started | |
+| AI provider abstraction, Anthropic | implemented, verified against a mock only | `tests/ai.test.ts` (15) against `tests/fixtures/anthropic-mock.ts`: request headers and body, encrypted key, budgets reserved, refused and settled, running-total cent charging, retries (429 with retry-after, 529, 5xx, x-should-retry, spend cap, long retry-after), timeout, refusal, key rejected, health, disable, revoke, isolation; 13 mutation checks; browser check of Settings → AI against the mock server. Never run against Anthropic: needs an API key |
 | Social modules (SocialSense, TrendScout, CreatorGraph, PublishPilot, EngageSense) | not started | |
 | Developer / Community growth | not started | |
 | ConversionPilot (events, goals, funnels, experiments) | integration verified | `packages/conversion-pilot/test` (statistics against independently computed references, assignment independence, script in a VM: DNT/GPC/automation send nothing, no storage by default, same variant as the server), `apps/web/test/conversions.test.ts` (route handlers: CORS, origins, size, opt-out, bots, shared rate limits, identity, exposures checked by the server, budget, retention on tick, isolation); browser check with a local fixture website. No production traffic |

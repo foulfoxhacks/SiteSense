@@ -28,7 +28,7 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 
 ## Phase C: Growth capabilities (current)
 
-14. AI provider abstraction (Anthropic first), with budgets and evidence logging.
+14. Done (verified against a mock; real verification needs an Anthropic API key): AI provider abstraction (Anthropic first), with budgets and evidence logging. `@sitesense/ai` generate(); Anthropic Messages API adapter on the integration contract, encrypted key, configurable model and prices, `ai_tokens` and `ai_cost_cents` budgets, every call logged, timeouts and retries (cycle 19). Other providers (OpenAI, Gemini, OpenRouter) not built.
 15. ContentForge and AnswerSense on top of it.
 16. Social providers, one at a time, each blocked on official API access; PublishPilot always requires human approval.
 17. Developer growth (GitHub API), community growth (Discord/Telegram bots).

@@ -36,6 +36,7 @@ export const NAV: NavGroup[] = [
     { href: "/app/settings/webhooks", label: "Webhooks" },
     { href: "/app/settings/email", label: "Email" },
     { href: "/app/settings/search-console", label: "Search Console" },
+    { href: "/app/settings/ai", label: "AI" },
     { href: "/app/settings/integrations", label: "Integrations" },
     { href: "/app/capabilities", label: "Capabilities" },
   ] },

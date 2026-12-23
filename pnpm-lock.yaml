@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@sitesense/ai':
+        specifier: workspace:*
+        version: link:packages/ai
       '@sitesense/autopilot':
         specifier: workspace:*
         version: link:packages/autopilot
@@ -101,6 +104,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@sitesense/ai':
+        specifier: workspace:*
+        version: link:../../packages/ai
       '@sitesense/autopilot':
         specifier: workspace:*
         version: link:../../packages/autopilot
@@ -189,6 +195,18 @@ importers:
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:../../packages/site-audit
+
+  packages/ai:
+    dependencies:
+      '@sitesense/core':
+        specifier: workspace:*
+        version: link:../core
+      '@sitesense/database':
+        specifier: workspace:*
+        version: link:../database
+      '@sitesense/integrations':
+        specifier: workspace:*
+        version: link:../integrations
 
   packages/autopilot:
     dependencies:

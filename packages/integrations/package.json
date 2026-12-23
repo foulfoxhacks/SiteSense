@@ -8,7 +8,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./webhook-events": "./src/providers/webhook-events.ts",
-    "./smtp-choices": "./src/providers/smtp-choices.ts"
+    "./smtp-choices": "./src/providers/smtp-choices.ts",
+    "./anthropic-models": "./src/providers/anthropic-models.ts"
   },
   "dependencies": {
     "@sitesense/core": "workspace:*",

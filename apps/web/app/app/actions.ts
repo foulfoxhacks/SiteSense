@@ -228,6 +228,7 @@ export async function checkIntegrationHealthAction(formData: FormData) {
   await checkHealth(ctx, String(formData.get("provider")), String(formData.get("connectionId")));
   revalidatePath("/app/settings/integrations");
   revalidatePath("/app/settings/email");
+  revalidatePath("/app/settings/ai");
 }
 
 // ---- Email (SMTP) -----------------------------------------------------------------------------
