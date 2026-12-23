@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 153/153 pass (1 PostgreSQL-only test skipped) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 154/154 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 153/153 pass (2 PostgreSQL-only tests skipped) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 155/155 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |

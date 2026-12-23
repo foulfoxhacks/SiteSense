@@ -12,9 +12,10 @@ Newest first. Each entry gives the commit, what changed and how it was verified.
 - Bugs found and fixed:
   - `sameSite()` ignored the port, so two sites on one host (all local fixtures, or `example.com:8080` vs `example.com`) counted as one: the competitor crawl crawled the user's site as internal pages. It now compares the explicit port; the crawl's link `internal` flag uses it too.
   - Topic phrases were joined across sentence and title/heading boundaries ("guide crawl"); text is now split on punctuation first.
+- Found by CI (run 51308155059): the PostgreSQL pool had no "error" listener, so an idle connection closed by the server crashed the process (in CI: the test database being dropped). Fixed in `packages/database/src/client.ts` (logs `db.pool.connection-lost`); new PostgreSQL-only test terminates idle backends and checks the pool still answers.
 - Browser check in the built app (fresh scratch data dir, local fixture sites): own-site URL refused with input kept; private competitor refused by the SSRF pre-check with input kept; with "allow private" added; crawl succeeded through the worker (4 pages, 3 links, robots-disallowed page listed as such, not fetched); detail and Backlinks pages show the data with provenance; 320 px no horizontal overflow on all three pages; all fields labelled; no CSP violations.
 - Tests: `packages/competitor-graph/test/graph.test.ts` (6), `tests/competitors.test.ts` (4), one more in `packages/core/test/url.test.ts`. Mutation checks: lost marking not limited to re-fetched pages → 1 failure; external link checks on in competitor crawls → 1; port ignored in `sameSite` → 4; "followed wins" removed → survived at first (test used two different URLs), fixed with a new test → 1.
-- Verified: 153/153 (+1 skipped) PGlite, 154/154 PostgreSQL 17.12; typecheck clean; web build ok.
+- Verified: 153/153 (+2 skipped) PGlite, 155/155 PostgreSQL 17.12; typecheck clean; web build ok.
 
 ## Cycle 12 (2026-12-23): SiteAudit expansion (Phase B item 9)
 

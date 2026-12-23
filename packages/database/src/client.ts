@@ -10,7 +10,10 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import { dirname, resolve } from "node:path";
 import { drizzle as drizzlePg, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
+import { createLogger } from "@sitesense/core";
 import * as schema from "./schema";
+
+const poolLog = createLogger({ component: "database" });
 
 export type Db = NodePgDatabase<typeof schema>;
 
@@ -57,6 +60,10 @@ export async function openDatabase(url = defaultDatabaseUrl()): Promise<DbHandle
   if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
     const pg = await import("pg");
     const pool = new pg.default.Pool({ connectionString: url, max: Number(process.env.SITESENSE_DB_POOL ?? 10) });
+    // An idle pooled connection can be closed by the server (restart, failover, pg_terminate_backend).
+    // node-postgres reports that as an "error" event on the pool; without a listener it crashes the
+    // process. The pool discards that connection and opens a new one for the next query.
+    pool.on("error", (e: Error & { code?: string }) => poolLog.warn("db.pool.connection-lost", { error: e.message, code: e.code }));
     return { db: drizzlePg(pool, { schema }), driver: "postgres", url, close: () => pool.end() };
   }
   const { PGlite } = await import("@electric-sql/pglite");

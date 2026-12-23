@@ -19,6 +19,23 @@ describe("migrations", () => {
   });
 });
 
+describe("connection pool", () => {
+  it.skipIf(!TEST_PG_URL)("survives the server closing an idle connection", async () => {
+    // Fill the pool with idle connections, then have the server terminate them all.
+    await Promise.all([1, 2, 3].map(() => h.db.execute(sql`SELECT pg_sleep(0.05)`)));
+    const other = await repo.openDatabase(h.url);
+    try {
+      const killed = await other.db.execute<{ n: number }>(sql`SELECT count(pg_terminate_backend(pid))::int n FROM pg_stat_activity WHERE datname = current_database() AND pid <> pg_backend_pid() AND state = 'idle'`);
+      expect(killed.rows[0]!.n).toBeGreaterThan(0);
+    } finally {
+      await other.close();
+    }
+    await new Promise((r) => setTimeout(r, 200)); // the "error" events arrive now; unhandled, they would crash this process
+    const v = await h.db.execute<{ one: number }>(sql`SELECT 1 AS one`);
+    expect(v.rows[0]).toEqual({ one: 1 });
+  });
+});
+
 describe("authentication", () => {
   it("authenticates, issues sessions and rejects bad credentials", async () => {
     const s = await seedWorkspace(h, "Auth@Example.test");
