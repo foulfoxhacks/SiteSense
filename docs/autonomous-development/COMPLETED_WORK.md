@@ -9,6 +9,7 @@ Newest first. Each entry gives the commit, what changed and how it was verified.
 - **CLI**: `sitesense plugins keygen --out <file>` (mode 600, refuses to overwrite, private key never printed), `sign <dir> --key <file>`, `verify <dir>` (policy's trusted keys; exit 1 unless signed), `hash <dir>`, `list [--json]`.
 - **Tests**: `tests/plugins-cli.test.ts` (2: keygen/sign/verify/hash/list then a changed file refused; invalid policy refused), a reporting test in `tests/plugins.test.ts`, a `/plugins` test in `apps/web/test/api.test.ts` (scope, path stripping, replacement; also in the per-endpoint scope test), and a worker-process test in `tests/fabric-processes.test.ts` (PostgreSQL: the example plugin isolated in a worker, a real crawl via AutoPilot, its finding stored with the built-in ones, decision and health reported, rows removed on graceful stop on Linux).
 - **CI for cycle 31**: run 51456768605, all seven jobs green; the escape tests passed on Linux with Node.js 22.24, 24.24 and 26.15.
+- **CI for cycle 32**: run 51459136058 (commit cdfbd4c), all seven jobs green; the worker-process plugin test ran on PostgreSQL 16 and 17 on Linux, where the graceful-stop cleanup is asserted too.
 
 ## Cycle 31 (2026-12-23): plugin isolation (Phase E2)
 
