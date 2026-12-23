@@ -95,6 +95,16 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - **Drafts keep both `body` and `generatedBody`**, so it is visible what a person changed. Sources are stored as data (page URLs, finding ids and check ids, crawl id and date, focus), not only as a label.
 - **"Approved" means reviewed, not published.** PublishPilot (cycle 22) will be the only path to publishing, with its own approval records.
 
+## TD-20: GitHub readings and chat notifications (2026-12-23)
+
+- **GitHub readings are snapshots.** Counts come from `GET /repos`, releases and two search queries per repository, not from the stargazer list (one call per 100 stars). Each reading is a dated row, so trends come only from observations. The search API (30 a minute) gives exact issue counts in 2 requests.
+- **Collection runs on the Execution Fabric** as the read-only `github.collect` operation, with a default allow rule like `gsc.sync`. It gets budgets, resumable progress, audit and the existing retry machinery. `failJob` gained a minimum delay so that a service's `retry-after` wins over the backoff.
+- **Chat posts reuse notification routing.** `emitEvent` queues `chat_deliveries` for subscribed Discord and Telegram connections, the same way it queues email.
+  - A rejected credential (a 4xx other than 408 or 429) is final and marks the connection as failing. Retrying it would add to Discord's invalid-request count, and a ban from that applies to the whole server.
+  - Posts are plain text with mentions switched off, because notification text can include crawled content.
+- **Fixed API origins.** The webhook URL is checked against Discord's host and path and only its id and token are kept, so a workspace cannot point the secret elsewhere. The base can be changed only by the operator, through environment variables, and the pages show it when it is.
+- **Not built**: digests, a GitHub App or OAuth, and Discord bots (webhooks only).
+
 ## TD-18: AI provider abstraction and the Anthropic adapter (2026-12-23)
 
 - **Plain `fetch` instead of `@anthropic-ai/sdk`.** The prompt for this phase asked for no new dependency where avoidable. The adapter needs one endpoint (Messages, non-streaming) and one free check (Models). It implements the documented retry rules itself: `x-should-retry`, `retry-after`, 0.5 to 8 s exponential backoff with jitter, 2 retries, and no retry on `enforced_spend_limit_reached`. Revisit if streaming, tool use or batches are needed; the SDK handles those better.

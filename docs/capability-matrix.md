@@ -32,9 +32,9 @@ States:
 | Intelligence | LinkPilot | not built | |
 | Growth | ContentForge (AI drafts) | partial | **Built, needs an Anthropic API key**; verified only against a local mock. Drafts with provenance (model, date, page, audit findings, crawl), human review, never published. See [content.md](content.md). |
 | Social | TrendScout, PublishPilot and the other social modules | not built | None of the 14 platforms are connected. |
-| Developer | GitHub, Discord and Telegram growth | not built | |
+| Developer | GitHub, Discord and Telegram growth | partial | Built, needs a token to connect. GitHub readings stored as dated observations; Discord and Telegram notification posts. Verified only against local mocks. No digests. See [developer-growth.md](developer-growth.md). |
 | Experiments | ConversionPilot (first-party events, goals, funnels, A/B tests) | working | Tracking script served by SiteSense: no cookies, no fingerprinting, path only, nothing sent under DNT/GPC, no IP addresses stored; visitor ids only when the website opts into session or local storage. Ingestion limited to allowed origins, 2 KB, shared database rate limits, automated clients dropped. Goals, 2–6 step funnels, two-variant experiments (deterministic, server-checked assignment; pooled two-proportion z-test with "not enough data" below 100 visitors or 10 conversions per variant). Retention with automatic deletion. Verified end to end with a local fixture website. See [conversions.md](conversions.md). |
 | Experiments | ViralLab, Digital Twin | not built | |
 | Integration | Integration framework | partial | Provider contract, registry, audited lifecycle, health checks. Webhooks and email (SMTP) are connectable; no OAuth providers. |
 | Integration | Framework adapters, plugin SDK, MCP server | not built | Standalone crawling works for any site. |
-| Notifications | External delivery | partial | Signed webhooks and SMTP email, both with retries, SSRF checks and auto-disable. No Discord or Telegram. |
+| Notifications | External delivery | partial | Signed webhooks and SMTP email, both with retries, SSRF checks and auto-disable. Discord and Telegram posts are built, verified only against local mocks. |

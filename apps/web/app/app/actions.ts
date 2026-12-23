@@ -229,6 +229,8 @@ export async function checkIntegrationHealthAction(formData: FormData) {
   revalidatePath("/app/settings/integrations");
   revalidatePath("/app/settings/email");
   revalidatePath("/app/settings/ai");
+  revalidatePath("/app/settings/chat");
+  revalidatePath("/app/developer");
 }
 
 // ---- Email (SMTP) -----------------------------------------------------------------------------

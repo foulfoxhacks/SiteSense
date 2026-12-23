@@ -25,6 +25,7 @@ export const NAV: NavGroup[] = [
   { label: "Growth", items: [
     { href: "/app/conversions", label: "Conversions" },
     { href: "/app/content", label: "Content drafts" },
+    { href: "/app/developer", label: "Developer growth" },
   ] },
   { label: "Automation", items: [
     { href: "/app/automation", label: "AutoPilot" },
@@ -39,6 +40,7 @@ export const NAV: NavGroup[] = [
     { href: "/app/settings/email", label: "Email" },
     { href: "/app/settings/search-console", label: "Search Console" },
     { href: "/app/settings/ai", label: "AI" },
+    { href: "/app/settings/chat", label: "Discord and Telegram" },
     { href: "/app/settings/integrations", label: "Integrations" },
     { href: "/app/capabilities", label: "Capabilities" },
   ] },

@@ -1,6 +1,6 @@
 # Integration status
 
-No third-party integration is connected. Google Search Console and Anthropic are built and verified against local mocks only. Outbound webhooks and SMTP email are the only external delivery, and they go only to endpoints and mail servers a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
+No third-party integration is connected. Google Search Console, Anthropic, GitHub, Discord and Telegram are built and verified against local mocks only. Outbound webhooks and SMTP email are the only external delivery, and they go only to endpoints and mail servers a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
 
 | Integration | Needed for | Requirement | Status |
 |---|---|---|---|
@@ -11,7 +11,9 @@ No third-party integration is connected. Google Search Console and Anthropic are
 | Bing Webmaster Tools | search data | API key; **user approval needed** | not started |
 | Google Analytics 4 | conversion, traffic | OAuth; **user approval needed** | not started |
 | Anthropic API | AI provider abstraction, ContentForge, AnswerSense | an API key from the user's Anthropic organization and agreed `ai_tokens` / `ai_cost_cents` limits; **approval needed (costs money)** | **implemented, not verified against Anthropic** (cycle 19): tested only against `tests/fixtures/anthropic-mock.ts`, which follows the documented shapes; never called the real API |
-| GitHub | developer growth | GitHub App or token | not started |
+| GitHub | developer growth | a fine-grained personal access token (read-only Metadata and Issues) for the user's repositories; **the user has to create it** | implemented; verified against a local mock only (docs/developer-growth.md) |
+| Discord | chat notifications | a webhook on a channel the user chooses; **the user has to create it** | implemented; verified against a local mock only |
+| Telegram | chat notifications | a bot from @BotFather added to the user's chat; **the user has to create it** | implemented; verified against a local mock only |
 | Social platforms (14) | social modules | official developer access per platform; publishing always needs human approval | not started |
 | Playwright / Chromium | JavaScript rendering | `playwright-core` 1.66.1 (npm) and Chrome Headless Shell 161.0.8219.4 via Playwright's installer (approved 2026-12-23) | implemented; verified against local fixture sites (local and CI) |
 
@@ -54,3 +56,28 @@ Research record: each integration gets a section here before implementation, cov
   2. set small budgets;
   3. add the connection under Settings → AI;
   4. choose Check connection and Send test prompt.
+
+## GitHub, Discord and Telegram (cycle 21)
+
+- **Docs consulted** (2026-12-23):
+  - docs.github.com:
+    - REST API versions: `2026-03-10` is the newest, and it removed `rate` from `/rate_limit`, so use `resources.core`;
+    - rate limits: `GET /rate_limit` does not count; 5,000 requests an hour for a token; on the primary limit, 403 or 429 with `x-ratelimit-remaining: 0`, wait for `x-ratelimit-reset`; on secondary limits, honour `retry-after`, else wait at least a minute;
+    - repositories, releases, and search issues.
+  - docs.discord.com:
+    - Execute Webhook: `content` up to 2,000 characters, `allowed_mentions`, 204 without `wait`;
+    - Get Webhook with Token: no other auth;
+    - rate limits: a 429 body has `retry_after` in seconds and `global`; 10,000 invalid (401/403/429) requests in 10 minutes means an IP ban.
+  - core.telegram.org/bots/api: `api.telegram.org/bot<token>/METHOD`; `{ok, result}` or `{ok: false, error_code, description, parameters.retry_after}`; `sendMessage` text of 1 to 4,096 characters, `link_preview_options`; `getMe`; `getChat`.
+- **Auth**:
+  - GitHub: Bearer token;
+  - Discord: the secret is part of the webhook URL;
+  - Telegram: the bot token is part of the path.
+  - All are stored encrypted.
+- **Decision**: plain `fetch`, no SDKs. The API origins are fixed unless the operator overrides them (TD-20).
+- **Limitations**:
+  - no GitHub App or OAuth flow (a pasted token only);
+  - stars over time comes only from SiteSense's own readings, with no history from before the connection;
+  - no digests;
+  - verified against mocks only.
+- **To verify for real**: see docs/developer-growth.md. Each needs a token or webhook created by the user. Nothing was created or posted.

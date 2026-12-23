@@ -5,6 +5,7 @@
  */
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { decryptSecret, encryptSecret, eventMatches, hashPassword, randomToken, sha256, verifyPassword } from "@sitesense/core";
+import { queueChatDeliveries } from "./growth";
 import type { BudgetKind, BudgetState, PolicyRule, Role } from "@sitesense/policies";
 import type { Db } from "./client";
 import * as t from "./schema";
@@ -38,6 +39,7 @@ export async function bootstrap(db: Db, input: { organization: string; workspace
       { workspaceId: workspace!.id, actionType: "crawl.*", effect: "allow", maxRisk: "low", description: "Scheduled crawls of connected websites" },
       { workspaceId: workspace!.id, actionType: "audit.*", effect: "allow", maxRisk: "low", description: "Deterministic audits and analysis" },
       { workspaceId: workspace!.id, actionType: "gsc.sync", effect: "allow", maxRisk: "low", description: "Scheduled Search Console syncs (read-only)" },
+      { workspaceId: workspace!.id, actionType: "github.collect", effect: "allow", maxRisk: "low", description: "Daily GitHub repository readings (read-only)" },
     ]);
     await tx.insert(t.auditEvents).values({ workspaceId: workspace!.id, actorKind: "system", actorId: "bootstrap", action: "workspace.create", target: workspace!.id });
     return { organization: org!, user: user!, workspace: workspace! };
@@ -453,12 +455,14 @@ export async function completeJob(db: Db, id: string, workerId: string, result: 
 }
 
 /** Bounded retry with exponential backoff; after maxAttempts the job is dead-lettered. Returns null when the lease was lost. */
-export async function failJob(db: Db, id: string, workerId: string, error: string): Promise<"retry" | "dead" | null> {
+export async function failJob(db: Db, id: string, workerId: string, error: string, minDelayMs = 0): Promise<"retry" | "dead" | null> {
+  // A service's own retry-after (minDelayMs, capped at an hour) wins when it is longer than the backoff.
+  const floor = Math.min(Math.max(0, Math.round(minDelayMs)), 3_600_000);
   const res = await db.execute(sql`
     UPDATE jobs SET
       status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
       last_error = left(${error}, 4000),
-      run_at = now() + (least(power(2, attempts) * 5000, 900000) || ' milliseconds')::interval,
+      run_at = now() + (greatest(least(power(2, attempts) * 5000, 900000), ${floor}) || ' milliseconds')::interval,
       locked_by = NULL, locked_until = NULL,
       finished_at = CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END
     WHERE id = ${id} AND locked_by = ${workerId} AND status = 'running'
@@ -828,7 +832,10 @@ export async function emitEvent(db: Db, workspaceId: string, event: string, data
     await enqueueJob(db, workspaceId, WEBHOOK_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `webhook-delivery:${d!.id}`, concurrencyKey: `webhook:${h.id}`, concurrencyLimit: 2, rateKey: `webhook:${h.id}`, rateLimit: WEBHOOK_RATE.limit, ratePeriodMs: WEBHOOK_RATE.periodMs });
     ids.push(d!.id);
   }
-  if (!onlyWebhookId) await queueEmailDeliveries(db, workspaceId, event, data);
+  if (!onlyWebhookId) {
+    await queueEmailDeliveries(db, workspaceId, event, data);
+    await queueChatDeliveries(db, workspaceId, event, data);
+  }
   return ids;
 }
 

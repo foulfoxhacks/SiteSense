@@ -20,6 +20,9 @@ All settings are environment variables. The CLI reads `.env` from the current di
 | `SITESENSE_GOOGLE_CLIENT_ID` | unset | web, worker | Google OAuth client ID (Web application) for Search Console. See [search-console.md](search-console.md). |
 | `SITESENSE_GOOGLE_CLIENT_SECRET` | unset | web, worker | Its client secret. |
 | `SITESENSE_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | web, worker | Sends AI calls to another origin, such as your own API gateway or the local mock (`scripts/anthropic-mock-server.ts`). The API key is sent there. See [ai.md](ai.md). |
+| `SITESENSE_GITHUB_API_BASE` | `https://api.github.com` | web, worker | Sends GitHub calls (and the token) to another origin, such as the local mock (`scripts/growth-mocks-server.ts`). See [developer-growth.md](developer-growth.md). |
+| `SITESENSE_DISCORD_API_BASE` | `https://discord.com/api` | web, worker | Sends Discord webhook calls (and the webhook secret) to another origin, such as the local mock. |
+| `SITESENSE_TELEGRAM_API_BASE` | `https://api.telegram.org` | web, worker | Sends Telegram Bot API calls (and the bot token) to another origin, such as the local mock. |
 | `NODE_EXTRA_CA_CERTS` | unset | worker, web | Standard Node.js setting: a PEM file of extra trusted CAs. Use it when your SMTP server has a certificate from a private CA. |
 | `SITESENSE_TEST_PG_URL` | unset | tests | Runs the database tests against a real PostgreSQL server; each test file gets its own database. |
 | `SITESENSE_PG_BIN` | bundled binaries | `scripts/pg-test-server.ts` | Directory holding `initdb` and `postgres` for the local test server. |

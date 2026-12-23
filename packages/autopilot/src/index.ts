@@ -8,3 +8,5 @@ export * from "./webhooks";
 export * from "./email";
 export * from "./gsc-ops";
 export * from "./rank-ops";
+export * from "./chat";
+export * from "./github-ops";

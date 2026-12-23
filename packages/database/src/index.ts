@@ -8,3 +8,4 @@ export * from "./search-console";
 export * from "./conversions";
 export * from "./ai";
 export * from "./content";
+export * from "./growth";

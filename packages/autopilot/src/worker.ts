@@ -12,6 +12,7 @@ import { createLogger, type Logger } from "@sitesense/core";
 import { executeAction, settleAbandonedAction, tick } from "./autopilot";
 import { deliverWebhook } from "./webhooks";
 import { deliverEmail } from "./email";
+import { deliverChat } from "./chat";
 
 export interface JobContext { signal: AbortSignal; heartbeat: () => Promise<void> }
 export type JobHandler = (db: Db, job: repo.ClaimedJob, ctx: JobContext) => Promise<unknown>;
@@ -28,6 +29,11 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read SMTP passwords");
     return deliverEmail(db, job, { secretKey, signal: ctx.signal, publicUrl: process.env.SITESENSE_PUBLIC_URL || undefined });
+  },
+  [repo.CHAT_JOB]: (db, job, ctx) => {
+    const secretKey = process.env.SITESENSE_SECRET_KEY;
+    if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read chat credentials");
+    return deliverChat(db, job, { secretKey, signal: ctx.signal, publicUrl: process.env.SITESENSE_PUBLIC_URL || undefined });
   },
 };
 export const JOB_TYPES = Object.keys(JOB_HANDLERS);
@@ -105,7 +111,8 @@ export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal
       log.warn("job.lease-lost", { jobId: job.id });
       return { job, ok: false, error: message, outcome: "lease-lost" };
     }
-    const outcome = await repo.failJob(db, job.id, workerId, message);
+    const retryAfterMs = (e as { retryAfterMs?: unknown }).retryAfterMs;
+    const outcome = await repo.failJob(db, job.id, workerId, message, typeof retryAfterMs === "number" ? retryAfterMs : 0);
     log.warn("job.failed", { jobId: job.id, type: job.type, attempt: job.attempts, outcome: outcome ?? "lease-lost", error: message });
     return { job, ok: false, error: message, outcome: outcome ?? "lease-lost" };
   } finally {

@@ -17,3 +17,11 @@ export {
   ANTHROPIC_PROVIDER, ANTHROPIC_VERSION, ANTHROPIC_MODELS, ANTHROPIC_PRICES_CHECKED, ANTHROPIC_PRICES_SOURCE, DEFAULT_ANTHROPIC_MODEL, MAX_OUTPUT_TOKENS_LIMIT, MAX_RETRIES,
   type AnthropicSettings, type AnthropicModel, type ModelPricing, type MessagesResult, type MessagesRequest, type Usage, type AnthropicErrorKind,
 } from "./providers/anthropic";
+export {
+  githubProvider, githubGet, githubRateLimit, githubRepoStats, githubRepos, githubBase, configureGithubForTests, GithubError,
+  GITHUB_PROVIDER, GITHUB_API_VERSION, GITHUB_MAX_REPOS, type RepoStats, type GithubConfig,
+} from "./providers/github";
+export {
+  discordProvider, telegramProvider, discordSend, discordWebhookInfo, telegramSend, telegramCheck, parseDiscordWebhook, configureChatForTests, chatEndpoints,
+  DISCORD_PROVIDER, TELEGRAM_PROVIDER, DISCORD_MAX_CHARS, TELEGRAM_MAX_CHARS, type ChatSendResult, type DiscordConfig, type TelegramConfig,
+} from "./providers/chat";

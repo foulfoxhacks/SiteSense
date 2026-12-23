@@ -2,6 +2,29 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 21 (2026-12-23): developer and community growth (Phase C item 17)
+
+- **GitHub provider** (`packages/integrations/src/providers/github.ts`). Fine-grained or classic token, encrypted; up to 10 repositories.
+  - Health: `GET /rate_limit` (free) plus one GET per repository.
+  - `X-GitHub-Api-Version: 2026-03-10`; `redirect: "error"`.
+  - Rate limits: 429, or a 403 with remaining 0, `retry-after` or a rate-limit message, become a retry no earlier than the documented wait.
+- **`github.collect` operation** (`packages/autopilot/src/github-ops.ts`).
+  - 4 requests per repository, charged to `api_calls`; resumable per repository.
+  - Scheduled every 20 hours per connection by `tick`, allowed by a default read-only policy rule (added to existing workspaces by migration 0014).
+  - A 401 marks the connection as failing.
+- **Discord and Telegram providers** (`packages/integrations/src/providers/chat.ts`).
+  - Discord webhook URL (strict host and path check) or Telegram bot token and chat, encrypted.
+  - Health checks never post.
+  - `chat.deliver` jobs (`packages/autopilot/src/chat.ts`) queued by `emitEvent` for subscribed connections, at 20 a minute per connection.
+  - Plain text, mentions off, cut to 2,000 or 4,096 characters.
+  - A 429 is retried after the service's `retry_after`: `failJob` now takes a minimum delay, capped at 1 hour.
+  - A rejected credential (4xx) is not retried and marks the connection as failing; 20 final failures switch it off.
+- **Migration 0014**: `github_repo_snapshots` and `chat_deliveries`, both in backups, plus the policy rule.
+- **Pages**: Developer growth (`/app/developer`, under Growth) and Settings → Discord and Telegram (`/app/settings/chat`).
+- **Script** `scripts/growth-mocks-server.ts` starts the mocks locally.
+- **Docs**: docs/developer-growth.md, plus updates to configuration, capability matrix, known limitations, INTEGRATION_STATUS, TD-20, S-23 and KNOWN_ISSUES 27.
+- **Verified**: see TEST_HISTORY. Only against local mocks; no real GitHub, Discord or Telegram call was made.
+
 ## Cycle 20 (2026-12-23): ContentForge and AnswerSense (Phase C item 15)
 
 - **Crawler**: the page extract now stores main-content headings, with their position among the text blocks, and reads `<summary>` text (FAQ accordions).

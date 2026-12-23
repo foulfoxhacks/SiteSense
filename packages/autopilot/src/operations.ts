@@ -12,6 +12,7 @@ import type { Db } from "@sitesense/database";
 import type { BudgetKind, Risk } from "@sitesense/policies";
 import { crawlCompetitor, recordWebsiteBacklinks } from "./competitor-ops";
 import { syncSearchConsole } from "./gsc-ops";
+import { collectGithub } from "./github-ops";
 import { createLogger, sameSite } from "@sitesense/core";
 import { createRenderer, RendererUnavailableError, type Renderer } from "@sitesense/renderer";
 
@@ -236,4 +237,4 @@ export const reanalyzeCrawl: Operation<{ crawlId: string }> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const OPERATIONS: Record<string, Operation<any, any>> = { [crawlWebsite.type]: crawlWebsite, [reanalyzeCrawl.type]: reanalyzeCrawl, [crawlCompetitor.type]: crawlCompetitor, [syncSearchConsole.type]: syncSearchConsole };
+export const OPERATIONS: Record<string, Operation<any, any>> = { [crawlWebsite.type]: crawlWebsite, [reanalyzeCrawl.type]: reanalyzeCrawl, [crawlCompetitor.type]: crawlCompetitor, [syncSearchConsole.type]: syncSearchConsole, [collectGithub.type]: collectGithub };

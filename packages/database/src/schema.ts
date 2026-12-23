@@ -202,6 +202,43 @@ export const contentDrafts = pgTable("content_drafts", {
   createdAt: createdAt(),
 }, (t) => [index("content_drafts_ws").on(t.workspaceId, t.createdAt)]);
 
+// ---- Developer and community growth -------------------------------------------
+/** One observed reading of a GitHub repository. Stars over time are the series of these readings. */
+export const githubRepoSnapshots = pgTable("github_repo_snapshots", {
+  id: id(),
+  workspaceId: ws(),
+  integrationId: uuid("integration_id").references(() => integrations.id, { onDelete: "set null" }),
+  repo: text("repo").notNull(),
+  observedAt: timestamp("observed_at", { withTimezone: true }).notNull().defaultNow(),
+  stars: integer("stars").notNull(),
+  forks: integer("forks").notNull(),
+  watchers: integer("watchers").notNull(),
+  openIssuesAndPrs: integer("open_issues_and_prs").notNull(),
+  releases: integer("releases").notNull(),
+  releasesCapped: boolean("releases_capped").notNull().default(false),
+  latestRelease: jsonb("latest_release").$type<{ tag: string; name: string | null; publishedAt: string | null } | null>(),
+  issuesOpened: integer("issues_opened").notNull(),
+  issuesClosed: integer("issues_closed").notNull(),
+  periodDays: integer("period_days").notNull(),
+}, (t) => [index("github_snapshots_repo").on(t.workspaceId, t.repo, t.observedAt)]);
+
+/** One notification posted to Discord or Telegram, with its attempts (like email_deliveries). */
+export const chatDeliveries = pgTable("chat_deliveries", {
+  id: id(),
+  workspaceId: ws(),
+  integrationId: uuid("integration_id").notNull().references(() => integrations.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  event: text("event").notNull(),
+  payload: jsonb("payload").notNull(),
+  status: text("status", { enum: ["pending", "succeeded", "failed"] }).notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  httpStatus: integer("http_status"),
+  error: text("error"),
+  durationMs: integer("duration_ms"),
+  createdAt: createdAt(),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+}, (t) => [index("chat_deliveries_conn").on(t.integrationId, t.createdAt), index("chat_deliveries_ws").on(t.workspaceId, t.createdAt)]);
+
 // ---- Crawling ------------------------------------------------------------------
 export const crawls = pgTable("crawls", {
   id: id(),

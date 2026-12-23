@@ -9,7 +9,7 @@
 - **Embedded database is single-process.** With PGlite, only one SiteSense process can use the data directory, and the worker runs inside the web app. Use PostgreSQL for separate or multiple workers.
 - **Audit titles are stored at crawl time.** Wording changes to checks show up only after the next crawl or re-analysis.
 - **The REST API has no write endpoints** beyond proposing a crawl.
-- **External notifications are webhooks and email (SMTP) only.** No Discord or Telegram delivery. Emails are plain text, in English, one per notification (no digests).
+- **External notifications are webhooks, email (SMTP), Discord and Telegram.** Discord and Telegram are verified only against local mocks; GitHub readings likewise ([developer-growth.md](developer-growth.md)). One post per notification (no digests). Emails are plain text, in English, one per notification (no digests).
 - **The systemd units are unverified.** They have not run on a systemd host. The Docker image and compose stack are built and smoke-tested in CI.
 - **Windows long paths:** see [install.md](install.md#windows-long-paths).
 
@@ -19,10 +19,8 @@ These modules from the blueprint are not implemented. No UI, API or CLI command 
 
 - LinkPilot, ContentForge and AnswerSense. (RankSense is partial: see [rankings.md](rankings.md).) (KeywordBrain is partial: see [keywords.md](keywords.md).) (CompetitorGraph is partial: see [competitors.md](competitors.md).)
 - All social modules, including TrendScout and PublishPilot for 14 platforms.
-- Developer and community growth.
 - ConversionPilot, Bing Webmaster Tools, Google Analytics and the Digital Twin. Search Console is built but verified only against a mock: see [search-console.md](search-console.md).
 - SiteSense Heal (website remediation), framework adapters, AI providers, the MCP server and the plugin SDK.
-- Chat notifications (Discord, Telegram).
 
 ## Continuation point
 

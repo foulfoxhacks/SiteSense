@@ -9,6 +9,7 @@ import { evaluate, principalHas, type Principal } from "@sitesense/policies";
 import { assertTransition, canTransition, type ActionStatus } from "./lifecycle";
 import { OPERATIONS, type Operation } from "./operations";
 import { scheduleSearchConsoleSyncs } from "./rank-ops";
+import { scheduleGithubCollections } from "./github-ops";
 
 export interface ProposeInput {
   workspaceId: string;
@@ -227,6 +228,8 @@ export async function tick(db: Db) {
     }
     proposals.push(...await scheduleSearchConsoleSyncs(db, ws.id, inFlight, async (input) =>
       (await propose(db, { workspaceId: ws.id, operation: "gsc.sync", input, trigger: "schedule", principal: { kind: "agent", id: "observation-agent", agentType: "observation" } })).id));
+    proposals.push(...await scheduleGithubCollections(db, ws.id, inFlight, async (input) =>
+      (await propose(db, { workspaceId: ws.id, operation: "github.collect", input, trigger: "schedule", principal: { kind: "agent", id: "observation-agent", agentType: "observation" } })).id));
   }
   // ConversionPilot retention: delete events and exposures older than each site keeps them.
   await repo.purgeExpiredConversionData(db);
