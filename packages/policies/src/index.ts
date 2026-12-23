@@ -170,6 +170,8 @@ export function canModifyPolicies(p: Principal): boolean {
 export const PERMISSIONS = [
   "project.read", "project.write", "crawl.run", "audit.read", "action.approve",
   "action.execute", "integration.manage", "policy.manage", "user.manage", "apikey.manage", "report.export",
+  /** Approve a social post for publishing (PublishPilot). Owners and admins only; never API keys or agents. */
+  "post.publish",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -187,7 +189,7 @@ export function roleHas(role: Role, perm: Permission): boolean {
 /** API key scopes are a subset of permissions; a key can never exceed its creator's role. */
 export function principalHas(p: Principal, perm: Permission): boolean {
   if (p.kind === "user") return roleHas(p.role, perm);
-  if (p.kind === "api_key") return p.scopes.includes(perm) && perm !== "policy.manage" && perm !== "user.manage";
+  if (p.kind === "api_key") return p.scopes.includes(perm) && perm !== "policy.manage" && perm !== "user.manage" && perm !== "post.publish";
   // Agents get only operational permissions, never management ones.
   return ["project.read", "audit.read", "crawl.run", "action.execute"].includes(perm);
 }

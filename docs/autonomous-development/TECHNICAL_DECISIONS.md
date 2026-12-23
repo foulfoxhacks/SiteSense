@@ -95,6 +95,15 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - **Drafts keep both `body` and `generatedBody`**, so it is visible what a person changed. Sources are stored as data (page URLs, finding ids and check ids, crawl id and date, focus), not only as a label.
 - **"Approved" means reviewed, not published.** PublishPilot (cycle 22) will be the only path to publishing, with its own approval records.
 
+## TD-21: PublishPilot approval gate (2026-12-23)
+
+- **The approval is a record, not a status.** Approval inserts a `social_post_approvals` row with the content hash the reviewer saw, the approver and their role. The status update and the insert happen in one transaction, conditional on the post still being in review with that hash.
+- **The publish job checks again.** Under a row lock it requires: status scheduled, the publish time reached, and an approval whose hash equals the current content hash and whose approver is still an owner or admin (joined to memberships). A status alone, a changed row or a demoted approver publishes nothing. This defends against bugs and direct database edits as well as races.
+- **New permission `post.publish`** for owners and admins only. `principalHas` refuses it to API keys and agents, so approval always needs a signed-in person.
+- **Jobs on the Execution Fabric** (`social.publish`) with `runAt` for scheduling, an idempotency key per approval, a per-connection concurrency of 1 and a rate of 30 an hour. A job that starts early hands over to a new job at the publish time rather than spending attempts. Cancel is a conditional update plus `cancelJob`; whichever of cancel and the job's claim wins the row lock decides.
+- **Duplicate safety**: Mastodon's `Idempotency-Key` is the post id on every attempt, and retries happen within its one-hour window.
+- **Budget**: `publish_posts` (0 by default) is consumed just before posting and refunded on failure.
+
 ## TD-20: GitHub readings and chat notifications (2026-12-23)
 
 - **GitHub readings are snapshots.** Counts come from `GET /repos`, releases and two search queries per repository, not from the stargazer list (one call per 100 stars). Each reading is a dated row, so trends come only from observations. The search API (30 a minute) gives exact issue counts in 2 requests.

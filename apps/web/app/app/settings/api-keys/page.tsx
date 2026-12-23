@@ -13,7 +13,7 @@ export default async function ApiKeysPage() {
   const s = await requireSession();
   if (!s.can("apikey.manage")) return (<><PageHeader title="API keys" /><Denied permission="apikey.manage" /></>);
   const keys = await repo.listApiKeys(await db(), s.workspace.id);
-  const scopes = PERMISSIONS.filter((p) => s.can(p) && p !== "policy.manage" && p !== "user.manage");
+  const scopes = PERMISSIONS.filter((p) => s.can(p) && p !== "policy.manage" && p !== "user.manage" && p !== "post.publish");
   return (
     <>
       <PageHeader title="API keys" description={<>Keys authenticate the REST API at <code className="font-mono">/api/v1</code> (see <a className="text-accent hover:underline" href="/api/v1/openapi.json">openapi.json</a>). Only a hash is stored. Keys can never manage policies or users.</>} />

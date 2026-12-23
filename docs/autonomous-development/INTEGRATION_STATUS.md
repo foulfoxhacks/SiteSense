@@ -1,6 +1,6 @@
 # Integration status
 
-No third-party integration is connected. Google Search Console, Anthropic, GitHub, Discord and Telegram are built and verified against local mocks only. Outbound webhooks and SMTP email are the only external delivery, and they go only to endpoints and mail servers a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
+No third-party integration is connected. Google Search Console, Anthropic, GitHub, Discord, Telegram and Mastodon are built and verified against local mocks only. Outbound webhooks and SMTP email are the only external delivery, and they go only to endpoints and mail servers a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
 
 | Integration | Needed for | Requirement | Status |
 |---|---|---|---|
@@ -14,7 +14,8 @@ No third-party integration is connected. Google Search Console, Anthropic, GitHu
 | GitHub | developer growth | a fine-grained personal access token (read-only Metadata and Issues) for the user's repositories; **the user has to create it** | implemented; verified against a local mock only (docs/developer-growth.md) |
 | Discord | chat notifications | a webhook on a channel the user chooses; **the user has to create it** | implemented; verified against a local mock only |
 | Telegram | chat notifications | a bot from @BotFather added to the user's chat; **the user has to create it** | implemented; verified against a local mock only |
-| Social platforms (14) | social modules | official developer access per platform; publishing always needs human approval | not started |
+| Mastodon | PublishPilot | an account and an access token (`write:statuses`, `read:accounts`) on an instance; **the user has to create them; approving a post publishes it publicly** | implemented; blocked on credentials; verified against a local mock only (docs/publish.md) |
+| Other social platforms (11) | social modules | official developer access per platform; publishing always needs human approval | not started |
 | Playwright / Chromium | JavaScript rendering | `playwright-core` 1.66.1 (npm) and Chrome Headless Shell 161.0.8219.4 via Playwright's installer (approved 2026-12-23) | implemented; verified against local fixture sites (local and CI) |
 
 Every provider below is also a `planned` entry in `packages/integrations/src/registry.ts`. Building one means replacing that entry with an `IntegrationProvider` and adding its tests.
@@ -81,3 +82,16 @@ Research record: each integration gets a section here before implementation, cov
   - no digests;
   - verified against mocks only.
 - **To verify for real**: see docs/developer-growth.md. Each needs a token or webhook created by the user. Nothing was created or posted.
+
+## Mastodon (cycle 22)
+
+- **Docs consulted** (docs.joinmastodon.org, 2026-12-23):
+  - methods/statuses: `POST /api/v1/statuses` takes form data `status`, `visibility` and `language`, with `write:statuses`; `Idempotency-Key` is kept for up to 1 hour; 401 and 422 errors.
+  - entities/Status: `id`, `uri` and a nullable `url`.
+  - methods/accounts: `verify_credentials` needs `read:accounts` or `profile`; 401, 403 (account disabled or pending) and 422 errors.
+  - methods/instance: public `/api/v2/instance` with `configuration.statuses.max_characters` and `characters_reserved_per_url`.
+  - api/rate-limits: `X-RateLimit-Limit`, `-Remaining` and `-Reset`; 300 calls per 5 minutes per account. The status code for an exceeded limit is not stated; 429 is handled.
+- **Auth**: a user access token (Bearer), stored encrypted.
+- **Decision**: plain `fetch` through `safeFetch` (SSRF-checked, no redirects); posting only from the PublishPilot job (TD-21).
+- **Limitations**: text posts only; no OAuth flow (a pasted token); verified against a mock only.
+- **To verify for real**: a test account and token from the user (docs/publish.md). Nothing was created or posted.

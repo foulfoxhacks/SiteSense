@@ -239,6 +239,55 @@ export const chatDeliveries = pgTable("chat_deliveries", {
   deliveredAt: timestamp("delivered_at", { withTimezone: true }),
 }, (t) => [index("chat_deliveries_conn").on(t.integrationId, t.createdAt), index("chat_deliveries_ws").on(t.workspaceId, t.createdAt)]);
 
+// ---- PublishPilot ------------------------------------------------------------------
+
+/**
+ * A social post. Status moves draft → in_review → scheduled → publishing → published | failed, with
+ * rejected and cancelled on the side. Only the publish job moves it to publishing, and only when an
+ * approval with the same content hash exists (social_post_approvals).
+ */
+export const socialPosts = pgTable("social_posts", {
+  id: id(),
+  workspaceId: ws(),
+  integrationId: uuid("integration_id").references(() => integrations.id, { onDelete: "set null" }),
+  provider: text("provider").notNull(),
+  text: text("text").notNull(),
+  visibility: text("visibility").notNull().default("public"),
+  language: text("language"),
+  status: text("status", { enum: ["draft", "in_review", "rejected", "scheduled", "publishing", "published", "failed", "cancelled"] }).notNull().default("draft"),
+  /** sha256 of provider, connection, text, visibility and language: what an approval approves. */
+  contentHash: text("content_hash").notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  sourceDraftId: uuid("source_draft_id"),
+  submittedAt: timestamp("submitted_at", { withTimezone: true }),
+  reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNote: text("review_note"),
+  publishAt: timestamp("publish_at", { withTimezone: true }),
+  jobId: uuid("job_id"),
+  attempts: integer("attempts").notNull().default(0),
+  externalId: text("external_id"),
+  externalUrl: text("external_url"),
+  error: text("error"),
+  publishedAt: timestamp("published_at", { withTimezone: true }),
+  cancelledBy: uuid("cancelled_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("social_posts_ws").on(t.workspaceId, t.status, t.updatedAt)]);
+
+/** One row per human approval. Never updated or deleted by the app; the publish job requires a matching row. */
+export const socialPostApprovals = pgTable("social_post_approvals", {
+  id: id(),
+  workspaceId: ws(),
+  postId: uuid("post_id").notNull().references(() => socialPosts.id, { onDelete: "cascade" }),
+  approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+  approverName: text("approver_name").notNull(),
+  role: text("role").notNull(),
+  contentHash: text("content_hash").notNull(),
+  publishAt: timestamp("publish_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("social_post_approvals_post").on(t.postId)]);
+
 // ---- Crawling ------------------------------------------------------------------
 export const crawls = pgTable("crawls", {
   id: id(),

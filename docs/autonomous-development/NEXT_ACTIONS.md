@@ -1,17 +1,16 @@
 # Next actions
 
-Phase C, in order (cycles 18 ConversionPilot, 19 AI provider, 20 ContentForge/AnswerSense and 21 GitHub/Discord/Telegram are done):
+Phase C cycles 18 (ConversionPilot), 19 (AI provider), 20 (ContentForge/AnswerSense), 21 (GitHub/Discord/Telegram) and 22 (PublishPilot with Mastodon) are done.
 
-1. Cycle 22: PublishPilot approval workflow (drafts, review queue, role-based approval, scheduled publish job, audit, cancel, quotas), then social providers one at a time against local mocks (CURRENT_TASK.md).
+Next candidates:
+1. Bluesky (AT Protocol) as the second PublishPilot provider, against a local mock (app password; `com.atproto.server.createSession`, `com.atproto.repo.createRecord`).
+2. Chat digests (a daily summary instead of one post per notification).
+3. PublishPilot: optional four-eyes rule (the approver must not be the author), media attachments.
+4. Drafting social posts from ContentForge drafts.
 
-Later candidates:
-- Chat digests (a daily summary instead of one post per notification).
-- Verify Anthropic, ContentForge and draft quality with a real key; this needs an API key and agreed budgets from the user (docs/ai.md).
-- AnswerSense: more languages; tracking citations in AI assistants (needs their official APIs).
-- Other AI providers; Search Console against Google (needs an OAuth client).
-
-Approvals needed from the user (prepared, not blocking):
-- An Anthropic API key and daily `ai_tokens` / `ai_cost_cents` limits.
-- A Google OAuth client.
+Approvals and credentials needed from the user (prepared, not blocking):
+- An Anthropic API key and daily `ai_tokens` / `ai_cost_cents` limits (docs/ai.md).
+- A Google OAuth client (docs/search-console.md).
 - A GitHub fine-grained token (read-only Metadata and Issues), a Discord webhook and a Telegram bot for test channels (docs/developer-growth.md).
+- A Mastodon test account and access token (`write:statuses`, `read:accounts`), plus a `publish_posts` limit. Approving a post then publishes it publicly (docs/publish.md).
 - Credentials for Bing and GA4.

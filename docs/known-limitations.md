@@ -18,7 +18,7 @@
 These modules from the blueprint are not implemented. No UI, API or CLI command claims they are:
 
 - LinkPilot, ContentForge and AnswerSense. (RankSense is partial: see [rankings.md](rankings.md).) (KeywordBrain is partial: see [keywords.md](keywords.md).) (CompetitorGraph is partial: see [competitors.md](competitors.md).)
-- All social modules, including TrendScout and PublishPilot for 14 platforms.
+- Social modules other than PublishPilot with Mastodon (TrendScout, social analytics, the other 11 platforms). Mastodon is verified only against a mock ([publish.md](publish.md)).
 - ConversionPilot, Bing Webmaster Tools, Google Analytics and the Digital Twin. Search Console is built but verified only against a mock: see [search-console.md](search-console.md).
 - SiteSense Heal (website remediation), framework adapters, AI providers, the MCP server and the plugin SDK.
 

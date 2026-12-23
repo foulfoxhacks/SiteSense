@@ -25,3 +25,4 @@ export {
   discordProvider, telegramProvider, discordSend, discordWebhookInfo, telegramSend, telegramCheck, parseDiscordWebhook, configureChatForTests, chatEndpoints,
   DISCORD_PROVIDER, TELEGRAM_PROVIDER, DISCORD_MAX_CHARS, TELEGRAM_MAX_CHARS, type ChatSendResult, type DiscordConfig, type TelegramConfig,
 } from "./providers/chat";
+export * from "./providers/mastodon";

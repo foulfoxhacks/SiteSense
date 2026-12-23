@@ -2,6 +2,20 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 22 (2026-12-23): PublishPilot and Mastodon (Phase C item 16, partial)
+
+- **Permission `post.publish`** (owners and admins; never API keys or agents).
+- **Migration 0015**: `social_posts` and `social_post_approvals`, both in backups.
+- **`packages/database/src/publish.ts`**: conditional transitions with audit rows in the same transaction; `claimPostForPublishing` (the approval gate under a row lock); `finishPublishing`.
+- **`packages/autopilot/src/publish.ts`**:
+  - `createPost`, `editPost`, `submitPost`, `rejectPost`, `approvePost` (approval record plus a scheduled `social.publish` job) and `cancelPost`;
+  - `publishPost` job handler: `publish_posts` budget, per-connection rate, retries, and the 401 handling.
+- **Mastodon provider** (`packages/integrations/src/providers/mastodon.ts`): SSRF-checked, no redirects, encrypted token, health that never posts, instance character limit, `Idempotency-Key`.
+- **Pages**: PublishPilot (`/app/publish`) and the post page (`/app/publish/[id]`), with compose, review, schedule, cancel, approvals and history.
+- **Script**: `scripts/mastodon-mock-server.ts`.
+- **Docs**: docs/publish.md, plus updates to the capability matrix, known limitations, INTEGRATION_STATUS, TD-21, S-24 and KNOWN_ISSUES 28.
+- **Verified**: see TEST_HISTORY. Only against a local mock; nothing was posted anywhere real.
+
 ## Cycle 21 (2026-12-23): developer and community growth (Phase C item 17)
 
 - **GitHub provider** (`packages/integrations/src/providers/github.ts`). Fine-grained or classic token, encrypted; up to 10 repositories.

@@ -5,6 +5,7 @@
  * A running job is aborted when its lease is lost, a cancel is requested, or the worker stops.
  * Exactly one worker at a time runs the AutoPilot scheduler, guarded by a named lease.
  */
+import { publishPost } from "./publish";
 import { hostname } from "node:os";
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
@@ -29,6 +30,11 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read SMTP passwords");
     return deliverEmail(db, job, { secretKey, signal: ctx.signal, publicUrl: process.env.SITESENSE_PUBLIC_URL || undefined });
+  },
+  [repo.PUBLISH_JOB]: (db, job) => {
+    const secretKey = process.env.SITESENSE_SECRET_KEY;
+    if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read social credentials");
+    return publishPost(db, job, { secretKey });
   },
   [repo.CHAT_JOB]: (db, job, ctx) => {
     const secretKey = process.env.SITESENSE_SECRET_KEY;

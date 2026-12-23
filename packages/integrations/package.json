@@ -9,7 +9,8 @@
     ".": "./src/index.ts",
     "./webhook-events": "./src/providers/webhook-events.ts",
     "./smtp-choices": "./src/providers/smtp-choices.ts",
-    "./anthropic-models": "./src/providers/anthropic-models.ts"
+    "./anthropic-models": "./src/providers/anthropic-models.ts",
+    "./mastodon-text": "./src/providers/mastodon-text.ts"
   },
   "dependencies": {
     "@sitesense/core": "workspace:*",

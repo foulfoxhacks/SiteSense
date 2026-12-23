@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 256/256 pass without Chromium (7 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 17) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 258/258 pass without Chromium (5 rendering tests skipped) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 273/273 pass without Chromium (7 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 17) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 275/275 pass without Chromium (5 rendering tests skipped) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -30,6 +30,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **DuplicateSense**: exact and near duplicates, clusters, page power.
 - **AnswerSense and ContentForge** (Answer readiness; Content drafts): deterministic answer-engine checks, and AI drafts with provenance and human review that are never published (docs/content.md).
 - **AI provider abstraction**: `@sitesense/ai` generate() with the Anthropic Messages API adapter (plain fetch), encrypted key, `ai_tokens` and `ai_cost_cents` budgets (off by default), call log, retries and timeouts; Settings → AI (docs/ai.md). Verified against a local mock only; needs an Anthropic API key.
+- **PublishPilot** (docs/publish.md): drafts, review, approval of the exact text by an owner or admin, scheduled publish jobs that re-check the approval, cancel, audit trail, quotas. Mastodon is the only provider, verified against a local mock only and blocked on credentials.
 - **Developer growth and chat notifications** (verified against local mocks only; each needs a token from the user): GitHub readings stored as dated observations, daily on the Execution Fabric; Discord webhook and Telegram bot posts for subscribed notifications (docs/developer-growth.md).
 - **ConversionPilot**: first-party tracking script and collection endpoint (no cookies, no IPs stored, DNT/GPC honoured, origins, size and rate limits), goals, funnels, two-variant experiments with a correctly computed two-proportion test, retention (docs/conversions.md).
 - **AutoPilot**: policy gate, lifecycle with events, verification, Growth Memory, scheduled recrawls. The only operations are crawl and re-analyse; it changes no website.

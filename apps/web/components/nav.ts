@@ -26,6 +26,7 @@ export const NAV: NavGroup[] = [
     { href: "/app/conversions", label: "Conversions" },
     { href: "/app/content", label: "Content drafts" },
     { href: "/app/developer", label: "Developer growth" },
+    { href: "/app/publish", label: "PublishPilot" },
   ] },
   { label: "Automation", items: [
     { href: "/app/automation", label: "AutoPilot" },
