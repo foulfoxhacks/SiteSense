@@ -198,3 +198,9 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - **Asynchronous audit path.** Isolated checks run in `runAuditAsync` (crawl analysis, previews, remediation verification); the synchronous `runAudit` is unchanged for its existing callers. One run message per plugin per crawl serves all of its checks.
 - **Integrity** is a hash of every file, signed with ed25519 (Node's built-in crypto; no key infrastructure), or pinned by the administrator. Files are re-verified before each process start. Policy is a JSON file outside the plugin folder; an invalid policy loads no plugins.
 - Health is per process for now (cycle 32 persists it for the app).
+
+## TD-29: Plugin status in the database; re-enable by polled requests; Docker on Node.js 26 (2026-12-23)
+
+- **Status per process, in the database** (`plugin_status`): each process (web, each worker) owns its rows and replaces them whole, so there is no merge logic and a stopped process's rows disappear (graceful stop) or age out (a week). Health lives in each process because each runs its own plugin children; the table only reports it. Runtime state, so excluded from backups.
+- **Re-enable by request rows, polled** (`plugin_enable_requests`, every 10 s) rather than LISTEN/NOTIFY: works the same on PGlite and PostgreSQL and needs no extra connection. Each process starts from the newest request that already exists (a fresh process has every plugin enabled) and applies each request once; times are on the database clock, truncated to milliseconds so they survive the round trip through JavaScript dates.
+- **Docker on Node.js 26**: gives native network denial for isolated plugins in the default deployment. pnpm is installed with npm because Node.js 25+ dropped corepack. The rest of CI stays on Node.js 22 (the minimum supported) with the escape tests also on 24 and 26.

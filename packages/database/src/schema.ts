@@ -860,6 +860,13 @@ export const pluginStatus = pgTable("plugin_status", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [index("plugin_status_name_idx").on(t.name)]);
 
+/** An administrator's request to re-enable a plugin that was disabled for repeated failures, in every process. */
+export const pluginEnableRequests = pgTable("plugin_enable_requests", {
+  name: text("name").primaryKey(),
+  requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+  requestedBy: text("requested_by").notNull(),
+});
+
 // ---- Reliability ---------------------------------------------------------------
 export const healthChecks = pgTable("health_checks", {
   id: id(),

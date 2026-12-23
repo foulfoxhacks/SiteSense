@@ -125,6 +125,43 @@ describe("example plugin", () => {
     }
   });
 
+  it("an administrator's re-enable request reaches the process that disabled the plugin, once", async () => {
+    const dir = await pluginDir({ flaky: {
+      "sitesense-plugin.json": JSON.stringify({ name: "flaky", version: "1.0.0", apiVersion: 1, entry: "plugin.mjs", capabilities: ["crawl.read", "findings.emit"] }),
+      "plugin.mjs": "export default { name: 'flaky', version: '1.0.0', apiVersion: 1, setup(api) { api.registerCheck({ id: 'x', category: 'content', title: 'x', run() { process.exit(3); } }); } };",
+    } });
+    const h = await freshDb();
+    try {
+      // A request made before this process started is not applied to it.
+      await repo.requestPluginEnable(h.db, "flaky", "earlier-admin");
+      await loadWithPolicy(dir, { policy: parsePolicy({ allowUnsigned: true, allowWeakNetworkIsolation: !isolationSupport().nativeNetworkDenial, maxConsecutiveFailures: 1 }) });
+      const health = () => listLoadedPlugins().find((p) => p.name === "flaky")!.health!;
+      const rep = startPluginStatusReporting(h.db, "test-proc", "worker", undefined, { pollMs: 100 });
+      await rep.flush();
+      await runAuditAsync(result);
+      expect(health()).toMatchObject({ disabled: true, failures: 1 });
+      const waitUntil = async (what: string, fn: () => boolean | Promise<boolean>) => {
+        const until = Date.now() + 10_000;
+        while (!(await fn())) { if (Date.now() > until) throw new Error(`timed out: ${what}`); await new Promise((r) => setTimeout(r, 50)); }
+      };
+      await new Promise((r) => setTimeout(r, 400));
+      expect(health().disabled).toBe(true);
+      await waitUntil("disabled reported", async () => ((await repo.listPluginStatus(h.db))[0]?.health as { disabled?: boolean } | null)?.disabled === true);
+
+      await repo.requestPluginEnable(h.db, "flaky", "admin");
+      await waitUntil("re-enabled by the request", () => !health().disabled);
+      await waitUntil("enabled reported", async () => ((await repo.listPluginStatus(h.db))[0]?.health as { disabled?: boolean } | null)?.disabled === false);
+      // It fails again and stays disabled: the same request is not applied twice.
+      await runAuditAsync(result);
+      expect(health()).toMatchObject({ disabled: true, failures: 2 });
+      await new Promise((r) => setTimeout(r, 500));
+      expect(health().disabled).toBe(true);
+      await rep.stop(true);
+    } finally {
+      await h.close();
+    }
+  });
+
   it("is refused under the default policy because it is not signed", async () => {
     const dir = await mkdtemp(join(base, "dir-"));
     await cp(EXAMPLE, join(dir, "placeholder-text"), { recursive: true });

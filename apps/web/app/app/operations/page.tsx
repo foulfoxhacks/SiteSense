@@ -3,7 +3,8 @@ import { requireSession } from "@/lib/auth";
 import { db, getDb } from "@/lib/db";
 import { readIncidents, readRecoveryStatus } from "@/lib/recovery";
 import { ago } from "@/lib/format";
-import { Empty, PageHeader, Panel, StatusText } from "@/components/ui";
+import { buttonClass, Empty, PageHeader, Panel, StatusText } from "@/components/ui";
+import { reenablePluginAction } from "../actions";
 import { isolationSupport } from "@sitesense/plugins";
 
 export const metadata = { title: "Health & recovery" };
@@ -115,6 +116,7 @@ export default async function OperationsPage() {
                       <span className={h.disabled ? "text-critical" : ""}>{h.disabled ? "disabled" : "enabled"}</span>, {h.runs} runs, {h.failures} failures
                       {h.failures > 0 && <span className="text-muted"> ({h.crashes} crashes, {h.timeouts} timeouts, {h.memoryKills} memory, {h.outputKills} output, {h.protocolViolations} protocol)</span>}
                       {(h.disabledReason ?? h.lastError) && <p className="text-critical">{(h.disabledReason ?? h.lastError)!.slice(0, 200)}</p>}
+                      {h.disabled && s.can("integration.manage") && <form action={reenablePluginAction} className="mt-1"><input type="hidden" name="name" value={p.name} /><button className={buttonClass.secondary} type="submit">Re-enable in all processes</button></form>}
                     </>
                   ) : <span className="text-muted">–</span>}</td>
                   <td className="max-w-[420px] text-[12px]">{p.decision}</td>
@@ -123,7 +125,7 @@ export default async function OperationsPage() {
               );
             })}</tbody>
           </table></div>
-          <p className="mt-2 text-[12px] text-muted">A plugin disabled after repeated failures stays disabled in that process until it restarts.</p>
+          <p className="mt-2 text-[12px] text-muted">A plugin disabled after repeated failures stays disabled until an administrator re-enables it (every process picks the request up within about 10 seconds) or the process restarts. Re-enabling does not skip the integrity check: changed files disable it again at its next start.</p>
         </Panel>
       )}
 

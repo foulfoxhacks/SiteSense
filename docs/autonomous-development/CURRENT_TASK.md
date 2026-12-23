@@ -1,5 +1,5 @@
 # Current task
 
-**Phase E2, cycle 33: Docker image on Node.js 26 (native network denial for isolated plugins), re-enable a disabled plugin from the app**
+**Phase E3, cycle 34: remediation reliability (site-level check after apply), handlers' bookkeeping on ctx.fenced (known issue 34), persistent previews**
 
-Cycle 31 isolated untrusted plugins; cycle 32 persisted each process's plugin decisions and health (`plugin_status`, Health & recovery > Plugins, `GET /api/v1/plugins`), added `sitesense plugins keygen|sign|verify|hash|list`, and ran an isolated plugin through a real crawl in a worker process on PostgreSQL. Next: move the Docker image to Node.js 26 so isolated plugins get native network denial there without `allowWeakNetworkIsolation` (known issue 36; verified in the CI image job), and let an administrator re-enable a disabled plugin across processes (known issue 38). Then E3.
+Phase E2 is done: cycles 31 to 33 isolated untrusted plugins (adversarial escape tests on Windows and Linux), persisted their decisions and health (app panel, `GET /api/v1/plugins`), added the signing CLI, moved the Docker image to Node.js 26 and added re-enable across processes. Next (E3): after a remediation is applied, crawl the site and compare with the previous crawl so fixes cannot break unrelated pages; move remaining job bookkeeping onto `ctx.fenced`; previews that survive worker restarts.

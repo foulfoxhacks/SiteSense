@@ -2,6 +2,13 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 33 (2026-12-23): Docker image on Node.js 26, re-enable plugins from the app (Phase E2)
+
+- **Docker image on Node.js 26** (`node:26-bookworm-slim`, both stages): isolated plugins get Node.js's own network denial in the image without `allowWeakNetworkIsolation`. Node.js 25+ no longer bundles corepack, so pnpm 11.23.0 is installed with npm. Before switching, the whole suite was run locally on Node.js 26.13.1 against PostgreSQL 17: 434 passed, 7 skipped.
+- **`scripts/plugin-smoke.ts`**, run in CI inside the default image as the unprivileged user: permission model present with native network denial; a process with the isolated-plugin flags gets `ERR_ACCESS_DENIED` connecting to a local TCP listener (zero connections reach it), reading outside its folder and writing; the example plugin runs isolated on a real crawl through AutoPilot and a worker, and its finding is stored. Locally: passes on Node.js 26.13; on 24.22 it fails as it should (no native network denial, plugin refused) and passes with `--allow-weak`.
+- **Re-enable across processes**: new table `plugin_enable_requests` (migration 0018; excluded from backups). Health & recovery > Plugins has **Re-enable in all processes** for disabled plugins (`integration.manage`, audited `plugin.reenable`); the web process applies it at once, other processes poll every 10 s from the newest request that existed when they started and apply each request once. Request times are stored truncated to milliseconds: a mutation without this re-applied the same request after the plugin failed again (caught on PostgreSQL; PGlite's clock has millisecond resolution, so it is not observable there).
+- **Tests**: a re-enable test in `tests/plugins.test.ts` (request before start ignored; request re-enables; the next failure disables again and the same request is not re-applied).
+
 ## Cycle 32 (2026-12-23): plugin decisions and health in the app and API, signing CLI, worker end to end (Phase E2)
 
 - **Persisted status**: new table `plugin_status` (migration 0017; excluded from backups as runtime state) with one row per process and plugin: mode (trusted, isolated, refused), decision and reason, integrity, capabilities, checks, and isolated-plugin health. `reportPluginStatus` replaces a process's rows in one transaction and prunes rows older than a week. `startPluginStatusReporting` (`@sitesense/autopilot`) writes at start and at most once a second after a health change (`onPluginHealthChange` in `@sitesense/plugins`); workers clear their rows on graceful stop; the web process reports as `web-<host>-<pid>`.

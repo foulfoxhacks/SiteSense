@@ -109,6 +109,13 @@ jobs:
         run: docker build -f infrastructure/docker/Dockerfile -t sitesense:ci .
       - name: default image has no browser; a crawl with rendering on still succeeds unrendered
         run: docker run --rm --entrypoint node sitesense:ci --import tsx scripts/render-smoke.ts --expect-unavailable
+      - name: isolated plugins in the image (unprivileged user, Node.js 26, network denied natively)
+        # The bare permission model refuses a TCP connection to a local listener (zero connections), reads
+        # outside the folder and writes; the example plugin runs isolated on a real crawl without
+        # allowWeakNetworkIsolation.
+        run: |
+          docker run --rm --entrypoint node sitesense:ci --version
+          docker run --rm --entrypoint node sitesense:ci --import tsx scripts/plugin-smoke.ts
       - name: smoke test (PostgreSQL + web + worker)
         env:
           POSTGRES_PASSWORD: ci-password

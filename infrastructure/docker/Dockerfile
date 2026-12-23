@@ -3,20 +3,24 @@
 #
 # Status: built and smoke-tested in CI on every push (no Docker host on the development machine): the default
 # image with the compose stack, and the SITESENSE_RENDERING=1 variant rendering a page (scripts/render-smoke.ts).
+#
+# Node.js 26: its permission model denies network access by itself, so untrusted plugins run isolated
+# without `allowWeakNetworkIsolation` (docs/plugins.md; checked in CI by scripts/plugin-smoke.ts).
+# Node.js 25+ no longer bundles corepack, so pnpm is installed with npm at the version in package.json.
 
-FROM node:22-bookworm-slim AS build
+FROM node:26-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true NEXT_TELEMETRY_DISABLED=1
-RUN corepack enable
+RUN npm install -g pnpm@11.23.0 && npm cache clean --force
 WORKDIR /app
 COPY . .
 # tsx runs the CLI, worker and supervisor from TypeScript sources, so dev dependencies stay installed.
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @sitesense/web build
 
-FROM node:22-bookworm-slim AS runtime
+FROM node:26-bookworm-slim AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PNPM_HOME=/pnpm PATH=/pnpm:$PATH \
     SITESENSE_DATA_DIR=/var/lib/sitesense PORT=3000
-RUN corepack enable \
+RUN npm install -g pnpm@11.23.0 && npm cache clean --force \
  && groupadd --system sitesense && useradd --system --gid sitesense --home /var/lib/sitesense sitesense \
  && mkdir -p /var/lib/sitesense && chown sitesense:sitesense /var/lib/sitesense
 WORKDIR /app

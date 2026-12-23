@@ -8,6 +8,7 @@ import { checkCompetitorUrl, COMPETITOR_MAX_PAGES } from "@sitesense/competitor-
 import { checkHealth, connectProvider, revokeConnection, selectSearchConsoleProperty, setConnectionEnabled, startSearchConsoleAuthorization } from "@sitesense/integrations";
 import { approve, cancel, propose } from "@sitesense/autopilot";
 import { canModifyPolicies, type BudgetKind, type Permission } from "@sitesense/policies";
+import { enablePlugin, listLoadedPlugins } from "@sitesense/plugins";
 import { db } from "@/lib/db";
 import { requirePermission, requireSession, SESSION_COOKIE, WS_COOKIE } from "@/lib/auth";
 
@@ -392,4 +393,19 @@ export async function updateRenderingAction(_: FormState, formData: FormData): P
   } catch (e) {
     return fail(e);
   }
+}
+
+/**
+ * Re-enables a plugin that was disabled for repeated failures: here at once, and in every other process
+ * (workers) within their next poll. Instance-wide, so it needs integration.manage. Audited.
+ */
+export async function reenablePluginAction(formData: FormData) {
+  const s = await guard("integration.manage");
+  const name = String(formData.get("name") ?? "");
+  if (!/^[a-z0-9][a-z0-9-]{0,63}$/.test(name)) throw new Error("Invalid plugin name");
+  const d = await db();
+  await repo.requestPluginEnable(d, name, s.user.id);
+  if (listLoadedPlugins().some((p) => p.name === name && p.health?.disabled)) enablePlugin(name);
+  await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "plugin.reenable", target: name, data: {} });
+  revalidatePath("/app/operations");
 }
