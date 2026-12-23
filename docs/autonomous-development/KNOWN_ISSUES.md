@@ -10,7 +10,7 @@
 | 6 | The UI "Stop" control for running actions has not been exercised in a browser. The cancellation path under it is covered by tests. | Low. | Open. |
 | 7 | `packages/auth/` is left on disk with only an ignored `node_modules` folder after the stub was removed. | None; pnpm ignores it. Delete the folder by hand. | Cosmetic. |
 | 8 | Audit titles are stored at crawl time. | Wording fixes appear after the next crawl. | By design. |
-| 9 | Changing `SITESENSE_SECRET_KEY` makes webhook secrets and stored integration credentials (SMTP passwords) unreadable. | Deliveries fail until webhooks are recreated. | Open: needs a key-rotation command that re-encrypts with the new key. |
+| 9 | Changing `SITESENSE_SECRET_KEY` makes webhook secrets and stored integration credentials (SMTP passwords) unreadable. | Deliveries fail until webhooks are recreated. | **Fixed** in cycle 9: `sitesense secrets rotate` re-encrypts everything in one transaction (docs/configuration.md). A lost key still cannot be recovered, by design. |
 | 10 | systemd units have never run. | Packaging for non-container installs may have defects. | Open: needs a Linux host with systemd. (The Docker image and compose stack are verified by CI.) |
 | 11 | Webhook and email deliveries are kept indefinitely. | The tables grow slowly. | Open: add retention alongside other housekeeping. |
 | 12 | Email delivery has been tested only against a local SMTP sink. | Interoperability quirks of real servers (unusual AUTH replies, very long multi-line replies) may show up. | Open: needs a real SMTP server, which is the user's call. |

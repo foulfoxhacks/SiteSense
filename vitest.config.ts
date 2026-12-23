@@ -15,6 +15,9 @@ export default defineConfig({
   test: {
     include: ["packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "tests/**/*.test.ts"],
     testTimeout: 30000,
+    // beforeAll hooks start an embedded PGlite database and migrate it; with many test files starting
+    // at once on a loaded machine that alone can exceed the 10 s default.
+    hookTimeout: 60000,
     pool: "forks"
   }
 });

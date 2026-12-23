@@ -6,7 +6,8 @@ All settings are environment variables. The CLI reads `.env` from the current di
 |---|---|---|---|
 | `DATABASE_URL` | `pglite://<SITESENSE_DATA_DIR>/db` | all | `postgres://…` for PostgreSQL, `pglite://<dir>` for embedded, `memory://` for an in-memory database (tests). |
 | `SITESENSE_DATA_DIR` | `./.sitesense-data` | all | Embedded database, lock file and recovery state (`recovery/status.json`, `recovery/incidents.jsonl`). |
-| `SITESENSE_SECRET_KEY` | none; `init` generates one | web, worker, CLI | Key for AES-256-GCM encryption of stored integration credentials. Losing it makes those credentials unrecoverable. |
+| `SITESENSE_SECRET_KEY` | none; `init` generates one | web, worker, CLI | Key for AES-256-GCM encryption of stored credentials (webhook signing secrets, SMTP passwords). Losing it makes those credentials unrecoverable. To change it, see [Rotating the secret key](#rotating-the-secret-key). |
+| `SITESENSE_NEW_SECRET_KEY` | unset | CLI | Only for `sitesense secrets rotate`: the key to re-encrypt with. |
 | `PORT` | `3000` | supervisor, web | HTTP port of the web app. |
 | `SITESENSE_EMBEDDED_WORKER` | set by the supervisor | web | `1` runs the job worker inside the web process. The supervisor sets this for the embedded database. |
 | `SITESENSE_WEB_MODE` | `start` if a build exists | supervisor | `dev` runs `next dev`. |
@@ -21,3 +22,19 @@ All settings are environment variables. The CLI reads `.env` from the current di
 | `SITESENSE_PG_BIN` | bundled binaries | `scripts/pg-test-server.ts` | Directory holding `initdb` and `postgres` for the local test server. |
 
 Per-website crawl settings (page budget, depth, delay, recrawl interval, private-network opt-in) are stored in the database. Set them when adding the website in the web app. To change them later, pass `sitesense crawl` flags (`--max-pages`, `--max-depth`, `--delay-ms`, `--allow-private`), which save the new values. The web app has no edit form for them yet. Policy rules and budgets are edited under AutoPilot → Policies & budgets.
+
+## Rotating the secret key
+
+`sitesense secrets rotate` re-encrypts every stored credential (webhook signing secrets and integration credentials such as SMTP passwords) from the current key to a new one, in one database transaction. If any credential cannot be decrypted with the current key, nothing is changed and the command lists those records.
+
+1. Stop SiteSense (web and workers). Running processes keep using the old key, and the embedded database allows only one process.
+2. Take a backup: `sitesense backup before-rotation.jsonl.gz`.
+3. Create a new key and put it in the environment. Do not pass keys as command-line flags; other users of the machine can see those.
+   ```sh
+   export SITESENSE_NEW_SECRET_KEY="$(sitesense secrets generate)"
+   ```
+4. Check first: `sitesense secrets rotate --dry-run` decrypts everything with the current key and changes nothing.
+5. Rotate: `sitesense secrets rotate`. Add `--write-env` to also replace `SITESENSE_SECRET_KEY` in `./.env`. Otherwise set `SITESENSE_SECRET_KEY` to the new key wherever SiteSense reads it (`.env`, systemd unit, compose file) yourself.
+6. Start SiteSense and send a test webhook or email. Keep the old key until that works; with the backup from step 2 and the old key you can go back.
+
+If the current key is lost, the stored credentials cannot be recovered: remove those webhooks and email connections and add them again.

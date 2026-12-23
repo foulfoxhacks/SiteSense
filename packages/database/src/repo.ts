@@ -927,3 +927,44 @@ export async function pruneRateLimits(db: Db, graceMs = 60_000) {
   const res = await db.execute(sql`DELETE FROM rate_limits WHERE reset_at < now() - (${graceMs} || ' milliseconds')::interval RETURNING key`);
   return res.rows.length;
 }
+
+// ---- Secret key rotation ---------------------------------------------------------------------
+
+export class SecretRotationError extends Error {
+  constructor(message: string, readonly failures: Array<{ table: string; id: string }>) {
+    super(message);
+    this.name = "SecretRotationError";
+  }
+}
+
+export interface RotationReport { webhookSecrets: number; integrationCredentials: number; dryRun: boolean }
+
+/**
+ * Re-encrypts every stored credential (webhook signing secrets, integration credentials such as SMTP
+ * passwords) from `oldKey` to `newKey` in one transaction. Every envelope is decrypted with the old
+ * key first; if any fails, nothing is written and the error lists the records. With dryRun, only the
+ * decryption check runs.
+ */
+export async function rotateSecrets(db: Db, oldKey: string, newKey: string, opts: { dryRun?: boolean } = {}): Promise<RotationReport> {
+  if (!newKey || newKey.length < 32) throw new Error("The new key must be at least 32 characters");
+  if (newKey === oldKey) throw new Error("The new key is the same as the current key");
+  return db.transaction(async (tx) => {
+    // Lock the rows so a concurrent change cannot slip in between reading and rewriting.
+    const hooks = (await tx.execute(sql`SELECT id, secret_envelope AS env FROM webhooks ORDER BY id FOR UPDATE`)).rows as Array<{ id: string; env: string }>;
+    const creds = (await tx.execute(sql`SELECT id, credential_envelope AS env FROM integrations WHERE credential_envelope IS NOT NULL ORDER BY id FOR UPDATE`)).rows as Array<{ id: string; env: string }>;
+    const failures: Array<{ table: string; id: string }> = [];
+    const open = (table: string, r: { id: string; env: string }) => {
+      try { return decryptSecret(r.env, oldKey); } catch { failures.push({ table, id: r.id }); return null; }
+    };
+    const plainHooks = hooks.map((r) => ({ id: r.id, plain: open("webhooks", r) }));
+    const plainCreds = creds.map((r) => ({ id: r.id, plain: open("integrations", r) }));
+    if (failures.length) {
+      throw new SecretRotationError(`${failures.length} stored credential(s) cannot be decrypted with the current key, so nothing was changed`, failures);
+    }
+    if (!opts.dryRun) {
+      for (const r of plainHooks) await tx.update(t.webhooks).set({ secretEnvelope: encryptSecret(r.plain!, newKey) }).where(eq(t.webhooks.id, r.id));
+      for (const r of plainCreds) await tx.update(t.integrations).set({ credentialEnvelope: encryptSecret(r.plain!, newKey) }).where(eq(t.integrations.id, r.id));
+    }
+    return { webhookSecrets: hooks.length, integrationCredentials: creds.length, dryRun: Boolean(opts.dryRun) };
+  });
+}

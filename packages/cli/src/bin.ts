@@ -41,6 +41,7 @@ const HELP: Record<string, string> = {
   reports: "sitesense reports export --type findings|pages|duplicates|page-stats [--crawl ID] [--format csv|json] [--out FILE]\n  Exports stored data for a crawl.",
   users: "sitesense users reset-password <email> [--password P]\n  Sets a new password for a user (prompts when --password is omitted) and signs out all of that user's sessions.",
   backup: "sitesense backup <file>\n  Writes a logical backup (gzip JSON lines, all tables, with schema version). Works for embedded and PostgreSQL databases; stop SiteSense first when using the embedded database.",
+  secrets: "sitesense secrets rotate [--dry-run] [--write-env] | secrets generate\n  rotate: re-encrypts every stored credential from SITESENSE_SECRET_KEY to SITESENSE_NEW_SECRET_KEY in one transaction (stop SiteSense first). --dry-run only checks that everything decrypts. --write-env then replaces SITESENSE_SECRET_KEY in ./.env. generate: prints a new random key.",
   restore: "sitesense restore <file> [--force]\n  Restores a backup into an empty database (or replaces contents with --force). Refuses backups from a different schema version.",
 };
 
@@ -379,6 +380,42 @@ async function cmdUsers(args: string[], flags: Flags) {
   });
 }
 
+async function cmdSecrets(args: string[], flags: Flags) {
+  const sub = args[0];
+  if (sub === "generate") return out(randomToken(32));
+  if (sub !== "rotate") die("Usage: sitesense secrets rotate [--dry-run] [--write-env] | sitesense secrets generate");
+  for (const f of ["new-key", "key", "old-key"]) if (flags[f] !== undefined) die(`--${f} is not accepted: keys on the command line are visible to other users of this machine. Set SITESENSE_NEW_SECRET_KEY instead.`);
+  const oldKey = process.env.SITESENSE_SECRET_KEY ?? "";
+  const newKey = process.env.SITESENSE_NEW_SECRET_KEY ?? "";
+  if (oldKey.length < 32) die("SITESENSE_SECRET_KEY (the current key) is missing or shorter than 32 characters.");
+  if (!newKey) die("Set SITESENSE_NEW_SECRET_KEY to the new key (for example from `sitesense secrets generate`).");
+  const dryRun = Boolean(flags["dry-run"]);
+  await withDb(async (h) => {
+    let r: repo.RotationReport;
+    try {
+      r = await repo.rotateSecrets(h.db, oldKey, newKey, { dryRun });
+    } catch (e) {
+      if (e instanceof repo.SecretRotationError) {
+        process.stderr.write(e.failures.map((f) => `  cannot decrypt ${f.table} ${f.id}\n`).join(""));
+        process.stderr.write("Check that SITESENSE_SECRET_KEY is the key these credentials were saved with. Records that cannot be recovered must be removed and added again in the web app.\n");
+      }
+      return die((e as Error).message);
+    }
+    const what = `${r.webhookSecrets} webhook secret(s) and ${r.integrationCredentials} integration credential(s)`;
+    if (dryRun) return out(`Dry run: ${what} decrypt with the current key. Nothing was changed.`);
+    out(`Re-encrypted ${what} with the new key.`);
+    if (flags["write-env"]) {
+      const f = resolve(".env");
+      const lines = existsSync(f) ? readFileSync(f, "utf8").split(/\r?\n/) : [];
+      const i = lines.findIndex((l) => /^\s*SITESENSE_SECRET_KEY\s*=/.test(l));
+      if (i >= 0) lines[i] = `SITESENSE_SECRET_KEY=${newKey}`; else lines.push(`SITESENSE_SECRET_KEY=${newKey}`);
+      writeFileSync(f, lines.join("\n").replace(/\n*$/, "\n"));
+      out(`Updated SITESENSE_SECRET_KEY in ${f}.`);
+    } else out("Now set SITESENSE_SECRET_KEY to the new key wherever SiteSense reads it (.env, systemd, compose), then start SiteSense.");
+    out("Keep the old key until you have checked that deliveries work.");
+  });
+}
+
 async function cmdBackup(args: string[]) {
   const file = args[0] ?? die("Usage: sitesense backup <file>");
   await withDb(async (h) => {
@@ -429,6 +466,7 @@ async function main() {
     case "agents": return cmdAgents(args, flags);
     case "reports": return cmdReports(args, flags);
     case "users": return cmdUsers(args, flags);
+    case "secrets": return cmdSecrets(args, flags);
     case "backup": return cmdBackup(args);
     case "restore": return cmdRestore(args, flags);
     default: die(`Unknown command '${cmd}'. Run: sitesense help`);

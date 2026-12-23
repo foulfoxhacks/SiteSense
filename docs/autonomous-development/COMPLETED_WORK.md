@@ -2,6 +2,15 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 9 (2026-12-23): secret key rotation
+
+- `repo.rotateSecrets(db, oldKey, newKey, { dryRun })`: locks and decrypts every webhook secret and integration credential with the old key, and only if all succeed re-encrypts them with the new key, in one transaction. Failures throw `SecretRotationError` with the table and id of each record.
+- CLI: `sitesense secrets rotate [--dry-run] [--write-env]` (old key from `SITESENSE_SECRET_KEY`, new key only from `SITESENSE_NEW_SECRET_KEY`; key flags are refused) and `sitesense secrets generate`. Closes known issue 9.
+- docs/configuration.md: the rotation procedure (stop, back up, dry run, rotate, update the key, test, keep the old key until checked).
+- Tests: rotation of webhook secrets, SMTP-style credentials, connections without a credential and revoked ones; rotating back; dry run writes nothing; a wrong key or a single unreadable record changes nothing; short or unchanged keys refused.
+- Test infrastructure: whole test files failed now and then with "Hook timed out in 10000ms" in `beforeAll` (starting PGlite and migrating, 16 files at once). Raised `hookTimeout` to 60 s in `vitest.config.ts`; 4 runs in a row then passed. No assertion changed.
+- Verified: 121/121 on PGlite and PostgreSQL 17.12; typecheck clean; web build ok; CLI run end to end.
+
 ## Cycle 8 (2026-12-23): shared rate limits in the database
 
 - Migration `0005_shared_rate_limits`: `rate_limits` table (excluded from backups). `repo.rateLimitHit` is one atomic fixed-window upsert; `rateLimitExceeded` checks without counting; `pruneRateLimits` removes ended windows. Limit names are stored as SHA-256 hashes.

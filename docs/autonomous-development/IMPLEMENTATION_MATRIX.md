@@ -33,7 +33,8 @@ Code existing is not completion.
 | Backup / restore | tested | round trip on both drivers; table-coverage guard test |
 | Recovery supervisor | integration verified | killed web process, restarted with incident record |
 | Web dashboard | integration verified | all routes render; 320px and 1440px checked; light theme and focus checked |
-| CLI | integration verified | init/doctor/crawl/audit/reports/backup/restore/users on real data |
+| CLI | integration verified | init/doctor/crawl/audit/reports/backup/restore/users on real data; `secrets rotate`/`generate` run end to end on a fresh embedded database (dry run, wrong key, rotation, `--write-env`) |
+| Secret key rotation | implemented, verified | `tests/secrets.test.ts` (4 tests, both drivers) + CLI run |
 | Integration framework (contract, registry, lifecycle, health, revoke) | implemented, verified | `tests/integrations.test.ts`, `tests/email.test.ts`; webhooks and SMTP are connectable; browser check. OAuth flows are not built yet (no OAuth provider exists) |
 | Framework adapters (all 20) | not started | |
 | KeywordBrain, CompetitorGraph, RankSense, LinkPilot, backlinks | not started | need data sources; see INTEGRATION_STATUS |

@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 117/117 pass | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 117/117 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 121/121 pass | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 121/121 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -37,6 +37,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **Integration framework**: one provider contract with a registry, audited lifecycle, stored health checks and encrypted credentials. Webhooks and SMTP are connectable; the other 24 are listed as planned with what they need.
 - **Packaging**: Docker image and compose stack (verified in CI), CI workflow; systemd units unverified.
 - **Rate limits** in the database, shared by all web processes: sign-in (per address and email, and per email), API keys, and invalid keys (per address and overall).
+- **Secret key rotation**: `sitesense secrets rotate` re-encrypts all stored credentials in one transaction, with a dry run.
 - **Platform**: auth, four roles, workspaces, scoped API keys, audit log, REST API + OpenAPI, CSV/JSON exports, logical backup/restore, recovery supervisor, web dashboard, CLI.
 
 ## What does not exist yet
