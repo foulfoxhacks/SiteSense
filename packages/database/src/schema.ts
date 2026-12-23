@@ -303,6 +303,10 @@ export const jobs = pgTable("jobs", {
   /** Jobs sharing a key run at most concurrencyLimit at a time across all workers (e.g. per provider or per host). */
   concurrencyKey: text("concurrency_key"),
   concurrencyLimit: integer("concurrency_limit").notNull().default(1),
+  /** Jobs sharing a rate key start at most rateLimit times per ratePeriodMs across all workers (retries count). */
+  rateKey: text("rate_key"),
+  rateLimit: integer("rate_limit"),
+  ratePeriodMs: integer("rate_period_ms"),
   /** Set for a running job; the worker sees it on its next heartbeat and aborts. */
   cancelRequested: boolean("cancel_requested").notNull().default(false),
   createdAt: createdAt(),
@@ -370,6 +374,13 @@ export const rateLimits = pgTable("rate_limits", {
   count: integer("count").notNull(),
   resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
 }, (t) => [index("rate_limits_reset").on(t.resetAt)]);
+
+/** One row per claim of a job with a rate key, for rate quotas. Runtime state, pruned after a day. */
+export const jobClaims = pgTable("job_claims", {
+  id: id(),
+  rateKey: text("rate_key").notNull(),
+  claimedAt: timestamp("claimed_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("job_claims_key_time").on(t.rateKey, t.claimedAt)]);
 
 /** Named leases: exactly one holder at a time (for example the AutoPilot scheduler across many workers). */
 export const leases = pgTable("leases", {

@@ -48,3 +48,7 @@ Email notifications need a small part of SMTP: EHLO, STARTTLS, AUTH PLAIN/LOGIN,
 ## TD-9: Rate limits as fixed windows in PostgreSQL (2026-12-23)
 
 Limits must hold across web replicas, and SiteSense has no Redis. A `rate_limits` row per limit name with `INSERT ... ON CONFLICT DO UPDATE` is atomic (the conflicting row is locked), costs one statement per request, and works the same on PGlite. Fixed windows allow up to twice the limit across a window boundary; for sign-in and API limits that is acceptable and much simpler than a sliding log. Names are stored as SHA-256 hashes so the table holds no emails or addresses. Expired rows are pruned on about 1% of hits.
+
+## TD-10: Rate quotas recorded per claim, checked under the claim lock (2026-12-23)
+
+"At most N starts per period per key" needs a record of starts. A `job_claims` row per claim (rate key, time) is exact, counts retries, and works with a sliding window by simply counting rows newer than `now() - period`. The check and the insert happen in the claim statement (a data-modifying CTE) under the existing advisory claim lock, so no two workers can both see room for the last slot. Jobs out of quota stay queued and are skipped, not failed. Alternatives: counting `started_at` on jobs misses retries; a token bucket per key needs its own locking. Rows older than the longest allowed period (one day) are pruned on each reap.

@@ -24,7 +24,7 @@ Code existing is not completion.
 | Execution Fabric: concurrency keys | integration verified | fabric test; e2e "no two crawls of one website overlapped" |
 | Execution Fabric: cooperative cancellation | tested | autopilot test cancels a running crawl; UI "Stop" control has not been clicked in a browser |
 | Execution Fabric: worker registry + scheduler lease | integration verified | registry showed killed workers as lost; lease tests |
-| Execution Fabric: per-provider quotas | not started | concurrency keys cover "at most N at once"; rate quotas (N per minute) are not built |
+| Execution Fabric: per-provider quotas | implemented, verified | `tests/quotas.test.ts`: one worker, 16 concurrent claimers on 4 PostgreSQL connections, window reset, retries count, with concurrency keys, a claim in flight on another connection (fails if the claim lock is removed); webhook and email deliveries carry per-connection quotas |
 | PostgreSQL support | integration verified | full suite + e2e on PostgreSQL 17.12 (local, Windows). No managed or remote server tested |
 | PGlite embedded mode | integration verified | default; web + embedded worker |
 | Auth, RBAC, API keys, audit log | tested | `tests/database.test.ts`; UI login verified |

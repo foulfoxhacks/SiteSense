@@ -59,6 +59,7 @@ const ok = verifyWebhookSignature(secret, req.headers["x-sitesense-timestamp"], 
 - **Redirects** are treated as failures and never followed.
 - **Address checks:** private, loopback and metadata addresses are refused unless the webhook was created with "Allow private network".
 - **Auto-disable:** after 20 failed deliveries in a row, the webhook is switched off. Turning it back on resets the count.
+- **Rate:** at most 60 delivery attempts per minute per webhook, across all workers; more wait in the queue.
 - **Duplicates:** use `X-SiteSense-Delivery` to drop duplicates. Delivery is at least once, so a retry after a timeout can arrive twice.
 
 ## Email notifications
@@ -75,5 +76,6 @@ X-SiteSense-Delivery: <delivery id>
 - **Security:** STARTTLS (587) or implicit TLS (465), with the server certificate verified. A password is only ever sent over TLS; when STARTTLS is chosen and the server does not offer it, SiteSense stops instead of continuing unencrypted. Plain SMTP is allowed only for a server on a private network, and without sign-in. Sign-in uses AUTH PLAIN or LOGIN.
 - **Retries:** temporary failures (no connection, timeouts, 4xx replies) are retried until 5 attempts. Permanent refusals (5xx replies, refused sign-in) are recorded as failed at once.
 - **Address checks:** the server name must resolve to public addresses unless "Allow private network" is ticked, and SiteSense connects to the address it checked.
+- **Rate:** at most 20 emails (attempts) per minute per connection, across all workers; more wait in the queue.
 - **Auto-disable:** after 20 failed emails in a row the connection is switched off. Turning it back on resets the count.
 - **Health:** "Check connection" connects, starts TLS and signs in (it sends no mail), then reports that together with the last delivery result.

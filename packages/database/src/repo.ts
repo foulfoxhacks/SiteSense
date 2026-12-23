@@ -332,7 +332,8 @@ export async function listPageStats(db: Db, workspaceId: string, crawlId: string
 // worker makes is fenced on (locked_by, status = 'running'): a worker whose lease expired and
 // whose job was reclaimed cannot overwrite the new owner's outcome.
 
-const CLAIM_LOCK = 7_239_001;
+/** Advisory lock id that serializes job claims (exported for tests). */
+export const CLAIM_LOCK = 7_239_001;
 
 export interface ClaimedJob { id: string; workspaceId: string; type: string; payload: unknown; attempts: number; maxAttempts: number }
 
@@ -345,9 +346,20 @@ export interface EnqueueOptions {
   /** At most `concurrencyLimit` running jobs share this key across all workers. */
   concurrencyKey?: string;
   concurrencyLimit?: number;
+  /** At most `rateLimit` starts per `ratePeriodMs` for jobs sharing this key, across all workers. Retries count. */
+  rateKey?: string;
+  rateLimit?: number;
+  ratePeriodMs?: number;
 }
 
+/** Longest rate period; job_claims rows older than this are pruned. */
+export const MAX_RATE_PERIOD_MS = 86_400_000;
+
 export async function enqueueJob(db: Db, workspaceId: string, type: string, payload: unknown, opts: EnqueueOptions = {}) {
+  if (opts.rateKey !== undefined) {
+    if (!Number.isInteger(opts.rateLimit) || opts.rateLimit! < 1) throw new Error("rateLimit must be a positive integer when rateKey is set");
+    if (!Number.isInteger(opts.ratePeriodMs) || opts.ratePeriodMs! < 1 || opts.ratePeriodMs! > MAX_RATE_PERIOD_MS) throw new Error(`ratePeriodMs must be between 1 and ${MAX_RATE_PERIOD_MS}`);
+  }
   const values = {
     workspaceId, type, payload,
     priority: opts.priority ?? 100,
@@ -356,6 +368,9 @@ export async function enqueueJob(db: Db, workspaceId: string, type: string, payl
     idempotencyKey: opts.idempotencyKey ?? null,
     concurrencyKey: opts.concurrencyKey ?? null,
     concurrencyLimit: Math.max(1, opts.concurrencyLimit ?? 1),
+    rateKey: opts.rateKey ?? null,
+    rateLimit: opts.rateKey ? opts.rateLimit! : null,
+    ratePeriodMs: opts.rateKey ? opts.ratePeriodMs! : null,
   };
   if (!opts.idempotencyKey) {
     const [j] = await db.insert(t.jobs).values(values).returning();
@@ -380,6 +395,7 @@ export async function reapExpiredJobs(db: Db) {
       locked_by = NULL, locked_until = NULL, finished_at = now()
     WHERE status = 'running' AND locked_until < now() AND (attempts >= max_attempts OR cancel_requested)
     RETURNING id, workspace_id AS "workspaceId", type, payload, status`);
+  await db.execute(sql`DELETE FROM job_claims WHERE claimed_at < now() - (${MAX_RATE_PERIOD_MS} || ' milliseconds')::interval`);
   return res.rows as unknown as Array<{ id: string; workspaceId: string; type: string; payload: unknown; status: "dead" | "cancelled" }>;
 }
 
@@ -387,7 +403,9 @@ export async function claimJob(db: Db, workerId: string, leaseMs = 60_000, types
   const typeFilter = types?.length ? sql`AND j.type IN (${sql.join(types.map((x) => sql`${x}`), sql`, `)})` : sql``;
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT pg_advisory_xact_lock(${CLAIM_LOCK})`);
+    // Rate quotas: the claim lock makes count-then-record atomic, like the concurrency check.
     const res = await tx.execute(sql`
+      WITH claimed AS (
       UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_by = ${workerId},
         locked_until = now() + (${leaseMs} || ' milliseconds')::interval,
         started_at = coalesce(started_at, now())
@@ -401,9 +419,14 @@ export async function claimJob(db: Db, workerId: string, leaseMs = 60_000, types
             SELECT count(*) FROM jobs r
             WHERE r.concurrency_key = j.concurrency_key AND r.id <> j.id
               AND r.status = 'running' AND r.locked_until >= now()) < j.concurrency_limit)
+          AND (j.rate_key IS NULL OR (
+            SELECT count(*) FROM job_claims c
+            WHERE c.rate_key = j.rate_key AND c.claimed_at > now() - (j.rate_period_ms || ' milliseconds')::interval) < j.rate_limit)
         ORDER BY j.priority ASC, j.run_at ASC
         FOR UPDATE SKIP LOCKED LIMIT 1)
-      RETURNING id, workspace_id AS "workspaceId", type, payload, attempts, max_attempts AS "maxAttempts"`);
+      RETURNING id, workspace_id AS "workspaceId", type, payload, attempts, max_attempts AS "maxAttempts", rate_key),
+      recorded AS (INSERT INTO job_claims (rate_key) SELECT rate_key FROM claimed WHERE rate_key IS NOT NULL)
+      SELECT id, "workspaceId", type, payload, attempts, "maxAttempts" FROM claimed`);
     return (res.rows[0] as unknown as ClaimedJob | undefined) ?? null;
   });
 }
@@ -756,6 +779,8 @@ export async function findJobByIdempotencyKey(db: Db, workspaceId: string, key: 
 export const WEBHOOK_JOB = "webhook.deliver";
 /** Disable a webhook after this many consecutive failed deliveries (each already retried). */
 export const WEBHOOK_DISABLE_AFTER = 20;
+/** At most this many delivery attempts per webhook per period, across all workers. */
+export const WEBHOOK_RATE = { limit: 60, periodMs: 60_000 } as const;
 
 /** Creates a webhook; returns the signing secret once. `secretKey` is SITESENSE_SECRET_KEY. */
 export async function createWebhook(db: Db, workspaceId: string, w: { url: string; description?: string; events: string[]; allowPrivateNetwork?: boolean; createdBy?: string }, secretKey: string) {
@@ -791,7 +816,7 @@ export async function emitEvent(db: Db, workspaceId: string, event: string, data
   for (const h of hooks) {
     if (!onlyWebhookId && !eventMatches(h.events, event)) continue;
     const [d] = await db.insert(t.webhookDeliveries).values({ workspaceId, webhookId: h.id, event, payload: { event, workspaceId, occurredAt: new Date().toISOString(), data } }).returning({ id: t.webhookDeliveries.id });
-    await enqueueJob(db, workspaceId, WEBHOOK_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `webhook-delivery:${d!.id}`, concurrencyKey: `webhook:${h.id}`, concurrencyLimit: 2 });
+    await enqueueJob(db, workspaceId, WEBHOOK_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `webhook-delivery:${d!.id}`, concurrencyKey: `webhook:${h.id}`, concurrencyLimit: 2, rateKey: `webhook:${h.id}`, rateLimit: WEBHOOK_RATE.limit, ratePeriodMs: WEBHOOK_RATE.periodMs });
     ids.push(d!.id);
   }
   if (!onlyWebhookId) await queueEmailDeliveries(db, workspaceId, event, data);
@@ -835,6 +860,8 @@ export const EMAIL_JOB = "email.deliver";
 export const SMTP_PROVIDER = "smtp";
 /** Turn an SMTP connection off after this many failed deliveries in a row (each already retried). */
 export const EMAIL_DISABLE_AFTER = 20;
+/** At most this many emails (attempts) per SMTP connection per period, across all workers. */
+export const EMAIL_RATE = { limit: 20, periodMs: 60_000 } as const;
 
 /** Queues one email delivery per active SMTP connection subscribed to the event (or only `onlyIntegrationId`, for tests). */
 export async function queueEmailDeliveries(db: Db, workspaceId: string, event: string, data: unknown, onlyIntegrationId?: string) {
@@ -846,7 +873,7 @@ export async function queueEmailDeliveries(db: Db, workspaceId: string, event: s
     const events = Array.isArray(c.config.events) ? (c.config.events as string[]) : [];
     if (!onlyIntegrationId && !eventMatches(events, event)) continue;
     const [d] = await db.insert(t.emailDeliveries).values({ workspaceId, integrationId: c.id, event, payload: { event, workspaceId, occurredAt: new Date().toISOString(), data } }).returning({ id: t.emailDeliveries.id });
-    await enqueueJob(db, workspaceId, EMAIL_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `email-delivery:${d!.id}`, concurrencyKey: `smtp:${c.id}`, concurrencyLimit: 1 });
+    await enqueueJob(db, workspaceId, EMAIL_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `email-delivery:${d!.id}`, concurrencyKey: `smtp:${c.id}`, concurrencyLimit: 1, rateKey: `smtp:${c.id}`, rateLimit: EMAIL_RATE.limit, ratePeriodMs: EMAIL_RATE.periodMs });
     ids.push(d!.id);
   }
   return ids;

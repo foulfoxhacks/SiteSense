@@ -20,7 +20,7 @@ States:
 | AutoPilot | AI providers | not built | No LLM integration; everything is deterministic. |
 | Platform | Auth, RBAC, workspaces, API keys | working | |
 | Platform | REST API | partial | Read endpoints, crawl creation, exports, OpenAPI, outbound webhooks. |
-| Platform | Job queue (Execution Fabric) | working | PostgreSQL queue in place of BullMQ/Redis: leases with fencing, idempotency keys, concurrency keys, cooperative cancellation, worker registry, single scheduler. Tested on PostgreSQL 17 with multiple worker processes. No per-provider rate quotas yet. |
+| Platform | Job queue (Execution Fabric) | working | PostgreSQL queue in place of BullMQ/Redis: leases with fencing, idempotency keys, concurrency keys, cooperative cancellation, worker registry, single scheduler. Tested on PostgreSQL 17 with multiple worker processes. Rate quotas (N starts per period per key) across workers; webhook and email deliveries use one per connection. |
 | Reliability | Recovery supervisor | working | Process supervision only; no DNS/TLS monitoring of external sites. |
 | Reliability | Backup and restore | working | Logical, schema-versioned. |
 | Analytics | Search Console, Bing, rank tracking | not built | No search data is collected or shown. |

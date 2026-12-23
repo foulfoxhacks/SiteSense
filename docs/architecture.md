@@ -37,6 +37,7 @@ The job queue is a set of PostgreSQL tables. Its rules:
 
 - **Claims** take a transaction-scoped advisory lock, then `FOR UPDATE SKIP LOCKED`. This lets concurrency keys ("at most N running jobs per key") hold across workers.
 - **Fencing**: `complete`, `fail` and `cancel` succeed only for the worker that holds the lease. A heartbeat that finds the lease lost aborts the work.
+- **Rate quotas**: a job can carry a rate key with "at most N starts per period". Each claim of such a job is recorded in `job_claims`, and the claim query skips jobs whose key is out of quota, all under the same claim lock, so the quota holds across workers. Retries count. Webhook deliveries allow 60 attempts per minute per webhook, email 20 per minute per SMTP connection. Records older than a day are pruned.
 - **Idempotency keys** make enqueuing safe to repeat. AutoPilot uses one job per action (`action:<id>`) and one concurrency key per target.
 - **Cancellation**: queued jobs stop at once. Running jobs get a cancel request, which the worker honours at its next heartbeat.
 - **Reaping**: a job whose lease expires on its final attempt is dead-lettered, and its action is marked failed.

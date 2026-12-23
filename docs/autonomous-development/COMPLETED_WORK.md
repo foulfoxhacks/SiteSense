@@ -2,6 +2,15 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 10 (2026-12-23): rate quotas on the Execution Fabric
+
+- Jobs can carry `rateKey`, `rateLimit` and `ratePeriodMs` ("at most N starts per period"; periods up to one day; validated on enqueue). Migration `0006_rate_quotas` adds the columns and a `job_claims` table (excluded from backups).
+- `claimJob` skips jobs whose key is out of quota and records each claim in the same statement, under the existing claim lock, so quotas hold across workers. Retries count as starts. Jobs waiting for quota stay queued with no attempt used. Old claim records are pruned during reaping.
+- Webhook deliveries: 60 attempts per minute per webhook. Email: 20 per minute per SMTP connection.
+- Found while testing: 16 concurrent claimers on 4 PostgreSQL connections did not expose the race when the claim lock was removed (the window is too small to hit reliably). Added a deterministic test: another connection holds the lock with a claim in flight; the claim must wait and then see the quota used. It fails without the lock.
+- MASTER_ROADMAP: Phase A item 6 marked done.
+- Verified: 128/128 (+1 PostgreSQL-only skipped) on PGlite, 129/129 on PostgreSQL 17.12; typecheck clean; web build ok.
+
 ## Cycle 9 (2026-12-23): secret key rotation
 
 - `repo.rotateSecrets(db, oldKey, newKey, { dryRun })`: locks and decrypts every webhook secret and integration credential with the old key, and only if all succeed re-encrypts them with the new key, in one transaction. Failures throw `SecretRotationError` with the table and id of each record.

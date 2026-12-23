@@ -20,6 +20,10 @@ Findings from development cycles. Severity uses the same scale as the audit (cri
 | S-14 | SMTP passwords at rest. | medium | **mitigated**: AES-256-GCM in `integrations.credential_envelope`, never in `config` or list queries (tests assert it); erased on removal. Same key-rotation gap as S-8 (known issue 9). |
 | S-9 | Replay of signed webhooks. | low | mitigated: timestamp in the signed string; `verifyWebhookSignature` rejects anything older than 5 minutes; a delivery id is included for deduplication. |
 
+Checks that held in cycle 10:
+- Quotas protect receivers and relays from floods caused by many notifications; they cannot be set by users (constants in code).
+- `job_claims` holds only rate keys (provider and connection ids) and times; excluded from backups.
+
 Checks that held in cycle 9:
 - `secrets rotate` refuses keys given as command-line flags (visible in process lists); the new key comes only from `SITESENSE_NEW_SECRET_KEY` and is never printed (except by `secrets generate`, on request).
 - Rotation is all-or-nothing: rows are locked `FOR UPDATE`, every envelope is decrypted before any write; a mutation that wrote before checking failed the test.
