@@ -34,6 +34,8 @@ export interface PageExtract {
   structuredData: StructuredDataItem[];
   /** Visible text blocks of the main content area, nav/header/footer excluded. */
   blocks: string[];
+  /** Headings of the main content in document order; `block` indexes `blocks`. Absent in crawls made before cycle 20. */
+  headings?: Array<{ level: number; text: string; block: number }>;
   text: string;
   wordCount: number;
   viewport: string | null;
@@ -110,14 +112,18 @@ export function extractPage(html: string, pageUrl: string): PageExtract {
   $("script,style,noscript,template,svg,nav,header,footer,aside,[role=navigation],[role=banner],[role=contentinfo]").remove();
   const root = $("main").length ? $("main") : $("body");
   const blocks: string[] = [];
-  root.find("p,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre,dd,dt,figcaption").each((_, el) => {
+  const headings: Array<{ level: number; text: string; block: number }> = [];
+  root.find("p,li,h1,h2,h3,h4,h5,h6,td,th,blockquote,pre,dd,dt,figcaption,summary").each((_, el) => {
     const t = $(el).clone().children("p,li,ul,ol,table").remove().end().text().replace(/\s+/g, " ").trim();
-    if (t) blocks.push(t);
+    if (!t) return;
+    const tag = (el as { tagName?: string }).tagName?.toLowerCase() ?? "";
+    if (/^h[1-6]$/.test(tag)) headings.push({ level: Number(tag[1]), text: t, block: blocks.length });
+    blocks.push(t);
   });
   if (blocks.length === 0) {
     const t = root.text().replace(/\s+/g, " ").trim();
     if (t) blocks.push(t);
   }
   const text = blocks.join("\n");
-  return { ...result, blocks, text, wordCount: text.split(/\s+/).filter(Boolean).length };
+  return { ...result, blocks, headings, text, wordCount: text.split(/\s+/).filter(Boolean).length };
 }

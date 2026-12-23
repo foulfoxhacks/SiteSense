@@ -2,6 +2,20 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 20 (2026-12-23): ContentForge and AnswerSense (Phase C item 15)
+
+- **Crawler**: the page extract now stores main-content headings, with their position among the text blocks, and reads `<summary>` text (FAQ accordions).
+- **New package `@sitesense/content`**:
+  - `analyzeAnswerReadiness` (AnswerSense): 9 deterministic checks with evidence and a per-page status;
+  - `buildDraftPrompt` / `createDraft` / `editDraft` / `reviewDraft` (ContentForge).
+- **Migration 0013**: `content_drafts` (in backups), with status changes done as conditional updates.
+- **Pages**: Answer readiness (`/app/answers`, Intelligence) and Content drafts (`/app/content` and `/app/content/[id]`, Growth). Drafts show their provenance and sources, can be edited (the generated text is kept), and can be approved or discarded.
+- **Bugs found while testing**:
+  - The prompt builder stripped its own `<page>` delimiters along with injected ones. Caught by a test and fixed.
+  - The `answer.faq-candidate` mutation survived the first tests. A test was added for a page that has the markup.
+  - FAQ evidence was not shown on the page; it is now.
+- **Docs**: docs/content.md, capability matrix, TD-19, S-22.
+
 ## Cycle 19 (2026-12-23): AI provider abstraction, Anthropic first (Phase C item 14)
 
 - **`@sitesense/integrations` Anthropic provider** on the integration contract:

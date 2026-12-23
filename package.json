@@ -23,6 +23,7 @@
     "@sitesense/competitor-graph": "workspace:*",
     "@sitesense/conversion-pilot": "workspace:*",
     "@sitesense/ai": "workspace:*",
+    "@sitesense/content": "workspace:*",
     "@sitesense/core": "workspace:*",
     "@sitesense/crawling": "workspace:*",
     "@sitesense/database": "workspace:*",

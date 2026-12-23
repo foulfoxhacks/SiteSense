@@ -9,6 +9,7 @@ packages/
   crawling         robots.txt, sitemaps, HTML extraction, the crawler
   site-audit       deterministic audit checks over a crawl result
   duplicate-sense  shingles, MinHash/LSH, Jaccard, clusters, PageRank
+  content          AnswerSense (deterministic answer readiness) and ContentForge (AI drafts for human review)
   ai               provider-neutral generate(): budgets, call log, provenance (Anthropic adapter in integrations)
   conversion-pilot first-party events: tracking script, collection, goals, funnels, experiment statistics
   database         Drizzle schema, migrations, workspace-scoped repository, job queue, backup

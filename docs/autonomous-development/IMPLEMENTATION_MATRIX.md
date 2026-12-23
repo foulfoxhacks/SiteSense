@@ -43,7 +43,8 @@ Code existing is not completion.
 | RankSense | integration verified on stored rows and the Google mock; not verified against Google | `packages/rank-sense/test` (windows, thresholds, impression floors, weighting, history), `tests/rank-sense.test.ts` (notification, webhook delivery, long dedupe, coverage rule, policy migration), `tests/search-console.test.ts` (scheduled tick → policy → queue → sync against the mock → notification and webhook delivery); browser check with seeded local rows |
 | LinkPilot | not started | |
 | Search Console / Bing / GA | not started | need OAuth credentials |
-| ContentForge, AnswerSense | not started | need AI provider |
+| AnswerSense | implemented, verified on fixtures | `tests/content.test.ts` (7 AnswerSense tests) and a browser check on a local Q&A fixture site; deterministic, no AI |
+| ContentForge | implemented, verified against a mock only | `tests/content.test.ts` (10 tests: prompt, injection guard, truncation, provenance, sources, not-connected, budget, review gate with concurrency, edit rules, isolation, no publish path); 13 mutation checks; browser check against the mock: generate, edit, approve. Needs an Anthropic API key for real verification |
 | AI provider abstraction, Anthropic | implemented, verified against a mock only | `tests/ai.test.ts` (15) against `tests/fixtures/anthropic-mock.ts`: request headers and body, encrypted key, budgets reserved, refused and settled, running-total cent charging, retries (429 with retry-after, 529, 5xx, x-should-retry, spend cap, long retry-after), timeout, refusal, key rejected, health, disable, revoke, isolation; 13 mutation checks; browser check of Settings → AI against the mock server. Never run against Anthropic: needs an API key |
 | Social modules (SocialSense, TrendScout, CreatorGraph, PublishPilot, EngageSense) | not started | |
 | Developer / Community growth | not started | |

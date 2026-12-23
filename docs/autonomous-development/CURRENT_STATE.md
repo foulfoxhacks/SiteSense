@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 223/223 pass without Chromium (7 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 17) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 225/225 pass without Chromium (5 rendering tests skipped) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 240/240 pass without Chromium (7 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 17) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 242/242 pass without Chromium (5 rendering tests skipped) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -28,6 +28,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **Search Console** (verified against a local mock only; needs a Google OAuth client): OAuth 2.0 + PKCE connection, encrypted tokens, refresh, revoke, health, property choice, and `gsc.sync` storing rows per day, query and page (docs/search-console.md).
 - **CompetitorGraph**: polite competitor crawls (`crawl.competitor`), page inventory, topics shared with the user's latest crawl (page counts), links to the user's websites observed on competitor pages and the workspace's other websites, with provenance and lost tracking (docs/competitors.md).
 - **DuplicateSense**: exact and near duplicates, clusters, page power.
+- **AnswerSense and ContentForge** (Answer readiness; Content drafts): deterministic answer-engine checks, and AI drafts with provenance and human review that are never published (docs/content.md).
 - **AI provider abstraction**: `@sitesense/ai` generate() with the Anthropic Messages API adapter (plain fetch), encrypted key, `ai_tokens` and `ai_cost_cents` budgets (off by default), call log, retries and timeouts; Settings → AI (docs/ai.md). Verified against a local mock only; needs an Anthropic API key.
 - **ConversionPilot**: first-party tracking script and collection endpoint (no cookies, no IPs stored, DNT/GPC honoured, origins, size and rate limits), goals, funnels, two-variant experiments with a correctly computed two-proportion test, retention (docs/conversions.md).
 - **AutoPilot**: policy gate, lifecycle with events, verification, Growth Memory, scheduled recrawls. The only operations are crawl and re-analyse; it changes no website.

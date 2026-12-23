@@ -29,7 +29,7 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 ## Phase C: Growth capabilities (current)
 
 14. Done (verified against a mock; real verification needs an Anthropic API key): AI provider abstraction (Anthropic first), with budgets and evidence logging. `@sitesense/ai` generate(); Anthropic Messages API adapter on the integration contract, encrypted key, configurable model and prices, `ai_tokens` and `ai_cost_cents` budgets, every call logged, timeouts and retries (cycle 19). Other providers (OpenAI, Gemini, OpenRouter) not built.
-15. ContentForge and AnswerSense on top of it.
+15. Done (AnswerSense verified on local fixture sites; ContentForge verified against a mock, real verification needs an Anthropic API key): ContentForge and AnswerSense on top of it. AnswerSense is deterministic answer-engine readiness. ContentForge drafts (meta, brief, rewrite, answer) carry provenance and need human review; they are never published (cycle 20).
 16. Social providers, one at a time, each blocked on official API access; PublishPilot always requires human approval.
 17. Developer growth (GitHub API), community growth (Discord/Telegram bots).
 18. Done: ConversionPilot (first-party event collection), experiments: tracking script without cookies or fingerprinting that honours DNT/GPC, collection endpoint limited by origin, size and shared rate limits with no IP stored, goals, funnels, two-variant experiments with server-checked deterministic assignment and a two-proportion test with honest "not enough data" states, retention. Verified end to end with a local fixture website (cycle 18).

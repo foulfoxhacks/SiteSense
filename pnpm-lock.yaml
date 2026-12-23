@@ -17,6 +17,9 @@ importers:
       '@sitesense/competitor-graph':
         specifier: workspace:*
         version: link:packages/competitor-graph
+      '@sitesense/content':
+        specifier: workspace:*
+        version: link:packages/content
       '@sitesense/conversion-pilot':
         specifier: workspace:*
         version: link:packages/conversion-pilot
@@ -113,6 +116,9 @@ importers:
       '@sitesense/competitor-graph':
         specifier: workspace:*
         version: link:../../packages/competitor-graph
+      '@sitesense/content':
+        specifier: workspace:*
+        version: link:../../packages/content
       '@sitesense/conversion-pilot':
         specifier: workspace:*
         version: link:../../packages/conversion-pilot
@@ -270,6 +276,21 @@ importers:
       '@sitesense/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/content:
+    dependencies:
+      '@sitesense/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@sitesense/crawling':
+        specifier: workspace:*
+        version: link:../crawling
+      '@sitesense/database':
+        specifier: workspace:*
+        version: link:../database
+      '@sitesense/site-audit':
+        specifier: workspace:*
+        version: link:../site-audit
 
   packages/conversion-pilot:
     dependencies:

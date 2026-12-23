@@ -171,6 +171,37 @@ export const aiCalls = pgTable("ai_calls", {
   createdAt: createdAt(),
 }, (t) => [index("ai_calls_ws_time").on(t.workspaceId, t.createdAt)]);
 
+// ---- ContentForge -------------------------------------------------------------
+/**
+ * An AI-generated draft for a person to review. Drafts are never published or applied by SiteSense;
+ * "approved" only records that a person with project.write reviewed it.
+ */
+export const contentDrafts = pgTable("content_drafts", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  crawlId: uuid("crawl_id").references(() => crawls.id, { onDelete: "set null" }),
+  kind: text("kind", { enum: ["meta", "brief", "rewrite", "answer"] }).notNull(),
+  status: text("status", { enum: ["draft", "approved", "discarded"] }).notNull().default("draft"),
+  pageUrl: text("page_url").notNull(),
+  body: text("body").notNull(),
+  /** The generated text as it came from the model, kept unchanged when a person edits the body. */
+  generatedBody: text("generated_body").notNull(),
+  /** What the draft was generated from: page URLs, audit finding ids and check ids, crawl and its date. */
+  sources: jsonb("sources").$type<{ urls: string[]; findingIds: string[]; checks: string[]; crawlId: string | null; crawledAt: string | null; note?: string; focus?: string }>().notNull(),
+  provider: text("provider").notNull(),
+  model: text("model").notNull(),
+  generatedAt: timestamp("generated_at", { withTimezone: true }).notNull(),
+  aiCallId: uuid("ai_call_id").references(() => aiCalls.id, { onDelete: "set null" }),
+  editedBy: uuid("edited_by").references(() => users.id, { onDelete: "set null" }),
+  editedAt: timestamp("edited_at", { withTimezone: true }),
+  reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+  reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+  reviewNote: text("review_note"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [index("content_drafts_ws").on(t.workspaceId, t.createdAt)]);
+
 // ---- Crawling ------------------------------------------------------------------
 export const crawls = pgTable("crawls", {
   id: id(),

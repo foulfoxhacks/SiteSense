@@ -88,6 +88,13 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - After a successful `gsc.sync`, one notification is sent per website and week. It is deduplicated by `rank:<websiteId>:<last day>` over all time, not just notify()'s one-day window, so daily re-syncs of the same week do not repeat it. A failing check is logged and does not fail the sync, because a retry would fetch everything again.
 - The daily sync is proposed by the scheduler tick and governed by policy. The new default rule for new workspaces is added to existing ones by a data-only migration (`0009_gsc_sync_policy.sql`, hand-written; its snapshot copies 0008). The migration skips any workspace that already has a `gsc.sync` rule, so an admin's choice is kept.
 
+## TD-19: ContentForge and AnswerSense (2026-12-23)
+
+- **AnswerSense is computed on read, from the stored crawl snapshots**, and is not stored. It is cheap and deterministic, and thresholds can change without a migration. Headings were added to the page extract (optional field) instead of re-parsing HTML, which is not stored. Older crawls show "Recrawl to check".
+- **Answer passage = the first block after the heading.** Answer engines tend to quote the opening passage. The 10 and 80 word thresholds are options; the defaults follow common guidance of a short, direct answer before the detail.
+- **Drafts keep both `body` and `generatedBody`**, so it is visible what a person changed. Sources are stored as data (page URLs, finding ids and check ids, crawl id and date, focus), not only as a label.
+- **"Approved" means reviewed, not published.** PublishPilot (cycle 22) will be the only path to publishing, with its own approval records.
+
 ## TD-18: AI provider abstraction and the Anthropic adapter (2026-12-23)
 
 - **Plain `fetch` instead of `@anthropic-ai/sdk`.** The prompt for this phase asked for no new dependency where avoidable. The adapter needs one endpoint (Messages, non-streaming) and one free check (Models). It implements the documented retry rules itself: `x-should-retry`, `retry-after`, 0.5 to 8 s exponential backoff with jitter, 2 retries, and no retry on `enforced_spend_limit_reached`. Revisit if streaming, tool use or batches are needed; the SDK handles those better.

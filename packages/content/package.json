@@ -1,0 +1,17 @@
+{
+  "name": "@sitesense/content",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@sitesense/ai": "workspace:*",
+    "@sitesense/crawling": "workspace:*",
+    "@sitesense/database": "workspace:*",
+    "@sitesense/site-audit": "workspace:*"
+  }
+}
