@@ -2,6 +2,28 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 15 (2026-12-23): KeywordBrain from Search Console rows (Phase B item 11)
+
+- New pure package `@sitesense/keyword-brain`:
+  - `totals` and `aggregate` (by query or page; CTR from sums; impression-weighted position);
+  - `compare` (observed differences, new/gone);
+  - `strikingDistance` (positions 8 to 20 inclusive, at least 20 impressions, top page);
+  - `cannibalization` (at least 50 impressions; two or more pages, each with at least 10 % and 10 impressions);
+  - `periods`.
+- `@sitesense/keyword-brain/report`: `keywordReport` ends the period on the latest stored day. It compares with the previous period only when that period is fully synced, and flags partly covered periods.
+- Database: `gscPairTotals` (SQL sums per query and page) and `gscDailyTotals`.
+- UI: Intelligence → Keywords.
+  - Website and period (7/28/90 days) pickers.
+  - A provenance line naming the property, the date range and the time it was fetched.
+  - Totals with changes, queries, striking distance, competing pages and pages.
+  - Without data: "Keyword data appears here after you connect Google Search Console and sync it", with a link.
+- Tests:
+  - `packages/keyword-brain/test` (5) on fixture rows;
+  - `tests/keywords.test.ts` (2), database-backed: no data, partial coverage, a fully covered comparison, competing pages, daily totals, workspace isolation.
+  - Mutation checks, all caught: inexact weighting → 4 failures; unweighted SQL position → 2; comparison with an uncovered period → 1; exclusive bounds → 1; single page counted as competing → 1; wrong CTR → 1.
+- Browser check of the built app at 320 px, with locally seeded rows shaped like Search Console data. They were written into the scratch instance only and labelled "UI check (not Google)". No overflow, fields labelled.
+- Verified: 170/170 (+2 skipped) PGlite, 172/172 PostgreSQL 17.12; typecheck clean; web build ok.
+
 ## Cycle 14 (2026-12-23): Google Search Console integration (Phase B item 10)
 
 Built and verified against a local mock of Google's documented API only. It needs a Google OAuth client from the user before it can be run against Google.

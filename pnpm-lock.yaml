@@ -29,6 +29,9 @@ importers:
       '@sitesense/integrations':
         specifier: workspace:*
         version: link:packages/integrations
+      '@sitesense/keyword-brain':
+        specifier: workspace:*
+        version: link:packages/keyword-brain
       '@sitesense/policies':
         specifier: workspace:*
         version: link:packages/policies
@@ -110,6 +113,9 @@ importers:
       '@sitesense/integrations':
         specifier: workspace:*
         version: link:../../packages/integrations
+      '@sitesense/keyword-brain':
+        specifier: workspace:*
+        version: link:../../packages/keyword-brain
       '@sitesense/policies':
         specifier: workspace:*
         version: link:../../packages/policies
@@ -267,6 +273,12 @@ importers:
       '@sitesense/core':
         specifier: workspace:*
         version: link:../core
+      '@sitesense/database':
+        specifier: workspace:*
+        version: link:../database
+
+  packages/keyword-brain:
+    dependencies:
       '@sitesense/database':
         specifier: workspace:*
         version: link:../database

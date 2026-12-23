@@ -26,6 +26,7 @@
     "@sitesense/database": "workspace:*",
     "@sitesense/duplicate-sense": "workspace:*",
     "@sitesense/integrations": "workspace:*",
+    "@sitesense/keyword-brain": "workspace:*",
     "@sitesense/policies": "workspace:*",
     "@sitesense/site-audit": "workspace:*",
     "@types/node": "^26.6.12",

@@ -116,3 +116,28 @@ export async function countGscRowsOfSync(db: Db, workspaceId: string, syncId: st
   const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(t.gscRows).where(and(eq(t.gscRows.workspaceId, workspaceId), eq(t.gscRows.syncId, syncId)));
   return r?.n ?? 0;
 }
+
+/** Observed totals per query and page for a website over a date range (inclusive), for KeywordBrain. */
+export async function gscPairTotals(db: Db, workspaceId: string, websiteId: string, from: string, to: string, limit = 200_000) {
+  const r = t.gscRows;
+  return db.select({
+    query: r.query, page: r.page,
+    clicks: sql<number>`sum(${r.clicks})::int`, impressions: sql<number>`sum(${r.impressions})::int`,
+    positionImpressions: sql<number>`sum(${r.position} * ${r.impressions})::float8`,
+  }).from(r)
+    .where(and(eq(r.workspaceId, workspaceId), eq(r.websiteId, websiteId), gte(r.date, from), lte(r.date, to)))
+    .groupBy(r.query, r.page)
+    .orderBy(sql`sum(${r.impressions}) desc`, asc(r.query), asc(r.page))
+    .limit(limit);
+}
+
+/** Observed totals per day for a website over a date range (inclusive). */
+export async function gscDailyTotals(db: Db, workspaceId: string, websiteId: string, from: string, to: string) {
+  const r = t.gscRows;
+  return db.select({
+    date: r.date, clicks: sql<number>`sum(${r.clicks})::int`, impressions: sql<number>`sum(${r.impressions})::int`,
+    positionImpressions: sql<number>`sum(${r.position} * ${r.impressions})::float8`,
+  }).from(r)
+    .where(and(eq(r.workspaceId, workspaceId), eq(r.websiteId, websiteId), gte(r.date, from), lte(r.date, to)))
+    .groupBy(r.date).orderBy(asc(r.date));
+}

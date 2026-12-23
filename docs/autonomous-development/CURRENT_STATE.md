@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 163/163 pass (2 PostgreSQL-only tests skipped) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 165/165 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 170/170 pass (2 PostgreSQL-only tests skipped) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 172/172 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -22,6 +22,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **Crawling**: robots.txt, sitemaps, redirect chains, budgets, rate limits, retries, checkpoint/resume, conditional requests, SSRF checks on every hop. HTML only.
 - **Technical audit**: 65 checks with evidence; new/persisting/resolved tracking. Includes schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, hreflang codes and targets (docs/audit-checks.md).
 - **Crawler** also fetches same-site canonical and hreflang targets that are not linked, and reads `robots none` and crawler-scoped `X-Robots-Tag`.
+- **KeywordBrain**: Keywords page from stored Search Console rows (per query/page metrics, period comparison, striking distance, competing pages; docs/keywords.md).
 - **Search Console** (verified against a local mock only; needs a Google OAuth client): OAuth 2.0 + PKCE connection, encrypted tokens, refresh, revoke, health, property choice, and `gsc.sync` storing rows per day, query and page (docs/search-console.md).
 - **CompetitorGraph**: polite competitor crawls (`crawl.competitor`), page inventory, topics shared with the user's latest crawl (page counts), links to the user's websites observed on competitor pages and the workspace's other websites, with provenance and lost tracking (docs/competitors.md).
 - **DuplicateSense**: exact and near duplicates, clusters, page power.

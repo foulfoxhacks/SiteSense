@@ -22,7 +22,7 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 8. JavaScript rendering (Playwright, optional per site, budgeted, SSRF-guarded). The Chromium download was approved by the user on 2026-12-23; scheduled after items 9–13.
 9. Done: SiteAudit expansion: schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, sitemap canonicalization, hreflang code/target/duplicate/self checks, `robots none` and scoped X-Robots-Tag handling (cycle 12).
 10. Done (verified against a mock; real Google verification needs an OAuth client): Search Console integration: OAuth 2.0 + PKCE provider with encrypted refresh tokens, refresh, revoke and health; `gsc.sync` on the fabric with pacing, request cap and a per-connection rate quota; rows stored with provenance observed / Google Search Console (cycle 14).
-11. KeywordBrain from Search Console data. No invented volumes.
+11. Done (verified against a mock; real Google verification needs an OAuth client): KeywordBrain from stored Search Console rows: per-query and per-page metrics with impression-weighted position, period comparison only over fully synced periods, striking distance, competing pages; no invented volumes (cycle 15).
 12. Done: CompetitorGraph and backlink discovery from crawlable public data only: polite competitor crawls, page inventory, topic overlap counted in pages, links to your site observed in SiteSense's own crawls with provenance and lost tracking (cycle 13).
 13. RankSense, only with a lawful data source (Search Console positions; no SERP scraping).
 

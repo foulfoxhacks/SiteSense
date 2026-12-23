@@ -74,3 +74,9 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - Rows are keyed by connection, property, date, query and page, and upserted, because Google revises recent days. The data is kept when a connection is removed: it was observed, and its provenance stays true.
 - `Operation.rate` lets an operation ask for a fabric rate quota on its execute job. It is used for `gsc.sync` (24 per connection per day). In-run pacing (200 ms) and a request cap (40) keep each sync far below Google's per-minute limits.
 - The OAuth callback lives under `/api/oauth/`, not `/api/v1/`: it is browser-session authenticated, not part of the API-key REST API, and it is not in the OpenAPI document.
+
+## TD-14: KeywordBrain computes from sums, not stored averages (2026-12-23)
+
+- SQL aggregates rows per query and page (sum of clicks, impressions, and position x impressions). The pure package `@sitesense/keyword-brain` derives everything else. CTR is recomputed from sums, and position is impression-weighted. Averaging stored CTRs or positions would weigh a day with 1 impression like a day with 1,000.
+- The period ends on the latest stored day. A comparison is shown only when the previous period is fully covered by synced data, so missing data is never shown as a drop or as "new".
+- The report loader is a subpath export (`@sitesense/keyword-brain/report`), so the analysis package stays free of database code and is unit-tested on plain rows.

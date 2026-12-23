@@ -39,7 +39,8 @@ Code existing is not completion.
 | Framework adapters (all 20) | not started | |
 | CompetitorGraph + discovered backlinks | integration verified | `tests/competitors.test.ts` (fixture sites: robots, budget, SSRF refusal, lost links, isolation), `packages/competitor-graph/test`; browser check in the built app. Only pages SiteSense crawls; no SERP or third-party data |
 | Google Search Console | verified against a local mock only | `tests/search-console.test.ts` with `tests/fixtures/google-mock.ts` (PKCE, state binding/expiry, refresh, invalid_grant, revoke, paging, pacing, quota retry, rate quota, isolation); browser check of the unconfigured/configured pages and callback errors. Not run against Google: needs an OAuth client |
-| KeywordBrain, RankSense, LinkPilot | not started | KeywordBrain and RankSense need Search Console data |
+| KeywordBrain | integration verified on stored rows; source data mock-verified only | `packages/keyword-brain/test` (fixture rows), `tests/keywords.test.ts` (database-backed report: periods, coverage, comparison, isolation); browser check with seeded local rows. Depends on Search Console, which is verified only against a mock |
+| RankSense, LinkPilot | not started | KeywordBrain and RankSense need Search Console data |
 | Search Console / Bing / GA | not started | need OAuth credentials |
 | ContentForge, AnswerSense | not started | need AI provider |
 | AI providers | not started | |

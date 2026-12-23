@@ -16,6 +16,7 @@ export const NAV: NavGroup[] = [
     { href: "/app/links", label: "Internal links" },
   ] },
   { label: "Intelligence", items: [
+    { href: "/app/keywords", label: "Keywords" },
     { href: "/app/competitors", label: "Competitors" },
     { href: "/app/backlinks", label: "Backlinks" },
   ] },

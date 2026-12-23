@@ -26,7 +26,8 @@ States:
 | Analytics | Google Search Console | partial: implemented, not verified against Google | Needs a Google OAuth client from the server administrator before anyone can connect. OAuth 2.0 + PKCE, offline access, read-only scope, encrypted tokens, refresh, revoke, property choice, health from a real API call, and a paced, request-capped, rate-limited sync of clicks/impressions/CTR/position per day, query and page. Verified only against a local mock of Google's documented API. See [search-console.md](search-console.md). |
 | Analytics | Bing, rank tracking | not built | No Bing data; no keyword volumes, rankings or difficulty are shown. |
 | Intelligence | CompetitorGraph and discovered backlinks | partial | Competitor crawls with the same crawler (robots.txt, budget, 1 request/s default, SSRF checks); page inventory; topics shared with your latest crawl, counted in pages; links to your site observed on crawled competitor pages and your other websites, with the crawl they were seen in, and marked gone when removed. Not a backlink index. No SERP scraping, third-party link data or estimated metrics. See [competitors.md](competitors.md). |
-| Intelligence | KeywordBrain, LinkPilot, AnswerSense | not built | |
+| Intelligence | KeywordBrain | partial | From stored Search Console rows only: per-query and per-page clicks, impressions, CTR, impression-weighted position; period comparison when the previous period is fully synced; striking distance (8 to 20); competing pages. No volumes, difficulty or estimates. Empty until Search Console is connected and synced (which is verified only against a mock). See [keywords.md](keywords.md). |
+| Intelligence | LinkPilot, AnswerSense | not built | |
 | Social | TrendScout, PublishPilot and the other social modules | not built | None of the 14 platforms are connected. |
 | Developer | GitHub, Discord and Telegram growth | not built | |
 | Experiments | ConversionPilot, ViralLab, Digital Twin | not built | |
