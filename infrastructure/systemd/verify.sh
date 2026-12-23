@@ -19,8 +19,13 @@ cp "$d/sitesense-worker@.service" "$d/sitesense-worker@9.service"
 systemd-analyze --version | head -n 1
 rc=0
 for u in sitesense.service sitesense-worker@1.service sitesense-worker@9.service; do
-  out="$(systemd-analyze verify "$d/$u" 2>&1)"; r=$?
-  # verify exits 0 on some warnings; any output is treated as a problem.
+  all="$(systemd-analyze verify "$d/$u" 2>&1)"; r=$?
+  # Messages about the host's own unit files (for example a distribution unit using a removed
+  # option) are shown but are not ours to fix; any other output is treated as a problem, because
+  # verify exits 0 on some warnings.
+  host="$(printf '%s\n' "$all" | grep -E '^(/usr/lib|/lib|/etc|/run)/systemd/' || true)"
+  out="$(printf '%s\n' "$all" | grep -vE '^(/usr/lib|/lib|/etc|/run)/systemd/' | sed '/^$/d' || true)"
+  [ -n "$host" ] && printf 'note (host unit, ignored): %s\n' "$host" | sort -u
   if [ $r -ne 0 ] || [ -n "$out" ]; then echo "FAIL verify $u"; echo "$out"; rc=1; else echo "PASS verify $u"; fi
 done
 for u in sitesense.service sitesense-worker@1.service; do
