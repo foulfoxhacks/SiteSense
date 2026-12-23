@@ -9,8 +9,8 @@
 - **Embedded database is single-process.** With PGlite, only one SiteSense process can use the data directory, and the worker runs inside the web app. Use PostgreSQL for separate or multiple workers.
 - **Audit titles are stored at crawl time.** Wording changes to checks show up only after the next crawl or re-analysis.
 - **CSP allows inline scripts and styles** (no nonces yet).
-- **The REST API has no webhooks** and no write endpoints beyond proposing a crawl.
-- **Notifications are in-app only.**
+- **The REST API has no write endpoints** beyond proposing a crawl.
+- **External notifications are webhooks only.** No email, Discord or Telegram delivery.
 - **Packaging is unverified.** The Dockerfile, compose stack, systemd units and CI workflow exist but have not run yet: there was no Docker or systemd host during development.
 - **Windows long paths:** see [install.md](install.md#windows-long-paths).
 

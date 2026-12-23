@@ -10,8 +10,21 @@ import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import { createLogger, type Logger } from "@sitesense/core";
 import { executeAction, settleAbandonedAction, tick } from "./autopilot";
+import { deliverWebhook } from "./webhooks";
 
-export const JOB_TYPES = ["action.execute"] as const;
+export interface JobContext { signal: AbortSignal; heartbeat: () => Promise<void> }
+export type JobHandler = (db: Db, job: repo.ClaimedJob, ctx: JobContext) => Promise<unknown>;
+
+/** Every job type a worker executes. A worker claims only these types. */
+export const JOB_HANDLERS: Record<string, JobHandler> = {
+  "action.execute": (db, job, ctx) => executeAction(db, job.workspaceId, (job.payload as { actionId: string }).actionId, job, ctx),
+  [repo.WEBHOOK_JOB]: (db, job, ctx) => {
+    const secretKey = process.env.SITESENSE_SECRET_KEY;
+    if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot sign webhook deliveries");
+    return deliverWebhook(db, job, { secretKey, signal: ctx.signal });
+  },
+};
+export const JOB_TYPES = Object.keys(JOB_HANDLERS);
 export const SCHEDULER_LEASE = "autopilot.scheduler";
 
 export interface WorkerOptions {
@@ -48,7 +61,7 @@ export async function reap(db: Db, log: Logger) {
 
 export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal?: AbortSignal, log: Logger = createLogger({ workerId })): Promise<RunOnceResult | null> {
   await reap(db, log);
-  const job = await repo.claimJob(db, workerId, leaseMs, [...JOB_TYPES]);
+  const job = await repo.claimJob(db, workerId, leaseMs, JOB_TYPES);
   if (!job) return null;
   const ac = new AbortController();
   const abort = (reason: JobAborted["reason"]) => { if (!ac.signal.aborted) ac.abort(new JobAborted(reason)); };
@@ -63,13 +76,9 @@ export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal
   const hb = setInterval(() => void beat().catch(() => undefined), Math.max(250, leaseMs / 3));
   void repo.workerHeartbeat(db, workerId, job.id).catch(() => undefined);
   try {
-    let result: unknown;
-    if (job.type === "action.execute") {
-      const { actionId } = job.payload as { actionId: string };
-      result = await executeAction(db, job.workspaceId, actionId, job, { signal: ac.signal, heartbeat: beat });
-    } else {
-      throw new Error(`Unknown job type ${job.type}`);
-    }
+    const handler = JOB_HANDLERS[job.type];
+    if (!handler) throw new Error(`Unknown job type ${job.type}`);
+    const result = await handler(db, job, { signal: ac.signal, heartbeat: beat });
     if (ac.signal.aborted) throw ac.signal.reason;
     const held = await repo.completeJob(db, job.id, workerId, result ?? null);
     if (!held) log.warn("job.result-discarded", { jobId: job.id, reason: "lease lost before completion" });
@@ -103,7 +112,7 @@ export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal
 export async function runWorker(o: WorkerOptions) {
   const log = o.logger ?? createLogger({ component: "worker", workerId: o.workerId });
   const tickEvery = o.tickEveryMs ?? 60_000;
-  if (o.register !== false) await repo.registerWorker(o.db, { id: o.workerId, hostname: hostname(), pid: process.pid, jobTypes: [...JOB_TYPES], version: o.version ?? "0.1.0" });
+  if (o.register !== false) await repo.registerWorker(o.db, { id: o.workerId, hostname: hostname(), pid: process.pid, jobTypes: JOB_TYPES, version: o.version ?? "0.1.0" });
   let lastTick = 0;
   log.info("worker.start");
   while (!o.signal.aborted) {

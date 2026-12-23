@@ -6,11 +6,13 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 64/64 pass | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 64/64 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 71/71 pass | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 71/71 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
+| Webhook delivery in the running app | passed | Settings → Webhooks → Send test, received signed by a local receiver |
+| Docker / systemd / CI | **not run** | files exist; no Docker or systemd here and no CI remote |
 | Worker crash recovery on PostgreSQL | passed | worker killed mid-crawl, job reclaimed after the lease expired, action succeeded on attempt 2 |
 
 ## What works
@@ -28,8 +30,10 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
   - Reaping of jobs that crash on their final attempt.
   - Worker registry with running/stopped/lost states.
   - A named lease, so exactly one worker runs the scheduler.
+- **Webhooks**: signed outbound notifications with retries, SSRF checks, a delivery log and a settings page.
+- **Packaging** (unverified): Dockerfile, compose, systemd units, CI workflow.
 - **Platform**: auth, four roles, workspaces, scoped API keys, audit log, REST API + OpenAPI, CSV/JSON exports, logical backup/restore, recovery supervisor, web dashboard, CLI.
 
 ## What does not exist yet
 
-Everything listed as `not started` in the implementation matrix. In short: JavaScript rendering, all search/keyword/competitor/backlink intelligence, content, social, developer/community growth, conversion, analytics integrations, remediation, framework adapters, AI providers, MCP, plugin SDK, Digital Twin, experiments, external notifications, Docker/systemd packaging.
+Everything listed as `not started` in the implementation matrix. In short: JavaScript rendering, all search/keyword/competitor/backlink intelligence, content, social, developer/community growth, conversion, analytics integrations, remediation, framework adapters, AI providers, MCP, plugin SDK, Digital Twin, experiments, email and chat notifications, the integration framework contract.

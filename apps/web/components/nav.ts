@@ -24,6 +24,7 @@ export const NAV: NavGroup[] = [
   ] },
   { label: "Settings", items: [
     { href: "/app/settings/api-keys", label: "API keys" },
+    { href: "/app/settings/webhooks", label: "Webhooks" },
     { href: "/app/settings/integrations", label: "Integrations" },
     { href: "/app/capabilities", label: "Capabilities" },
   ] },

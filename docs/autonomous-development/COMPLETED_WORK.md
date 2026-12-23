@@ -2,6 +2,33 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 4 (2026-12-23): signed webhook notifications
+
+- Migration `0002_webhooks`: `webhooks` (secret AES-256-GCM encrypted) and `webhook_deliveries`. Both are included in backups.
+- Every `notify()` emits `notification.<kind>`. Subscribed webhooks get one delivery row and one `webhook.deliver` job each.
+  - The job carries an idempotency key per delivery and a concurrency key per webhook, with a limit of 2.
+- Delivery details:
+  - The request is a JSON POST signed with HMAC-SHA256 over `<timestamp>.<body>`, using `X-SiteSense-Signature: v1=…`.
+  - Redirects are refused and the timeout is 10 s.
+  - The SSRF check runs at send time unless the webhook opted into private networks.
+  - The fabric retries up to 5 times with backoff.
+  - A webhook is switched off after 20 failed deliveries in a row.
+- The worker now uses a handler registry (`JOB_HANDLERS`), so new job types are one entry. `safeFetch` gained POST support.
+- Settings → Webhooks page: add (secret shown once), send test, turn on/off, delete, and recent deliveries. Actions are audited. Only owners and admins can open it.
+- `verifyWebhookSignature` is exported for receivers. docs/api.md describes the format.
+- Verified:
+  - 71/71 tests on PGlite and on PostgreSQL 17.12, including 7 new webhook tests against a real local HTTP receiver.
+  - In the browser:
+    - A private address is refused without the opt-in, and the URL stays typed.
+    - Adding a webhook shows the secret once and clears the form.
+    - "Send test" went through the supervisor's worker and arrived signed at a local receiver.
+    - The page has no overflow at 320px.
+
+## Cycle 3 (2026-12-23, commit 0813d94): packaging and CI
+
+- Dockerfile (one image; entrypoint modes web | worker | supervised | cli; non-root), compose stack (PostgreSQL 17 + web + scalable workers), systemd units (supervisor + templated workers, hardened), and `.github/workflows/ci.yml` (typecheck, tests on PGlite and PostgreSQL 16/17, web build, image build, compose smoke test).
+- Verified: the entrypoint's `web` and `cli` modes run outside a container, and an unknown mode exits 64. **Not verified:** image build, compose and systemd. There is no Docker or systemd here, and CI has not run.
+
 ## Cycle 1–2 (2026-12-23): PostgreSQL verification and Execution Fabric
 
 - `scripts/pg-test-server.ts` starts a real PostgreSQL 17 server from the `embedded-postgres` binaries. `tests/helpers.ts` gives every test its own database when `SITESENSE_TEST_PG_URL` is set. A test asserts the driver, so a silent fallback to PGlite would fail.

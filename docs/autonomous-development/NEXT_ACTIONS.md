@@ -2,17 +2,14 @@
 
 In order. Each is sized for one development cycle.
 
-1. **Packaging and CI** (CURRENT_TASK.md).
-2. **Signed webhook notifications**:
-   - A `webhooks` table with secrets encrypted by `encryptSecret`.
-   - HMAC-SHA256 signatures, delivered as `notify.webhook` jobs through the fabric (retries, dead letters).
-   - A settings page.
-   - Tested with a local receiver.
-3. **Integration framework contract**: `packages/integrations` with install/configure/authorize/validate/health/revoke, using the webhook provider as the first implementation.
-4. **API tests**: `/api/v1` auth, scopes, 429 and CSV, run against the Next route handlers.
-5. **Per-provider rate quotas** on the fabric.
+1. **Integration framework contract** (CURRENT_TASK.md).
+2. **API tests**: `/api/v1` auth, scopes, 429 and CSV, run against the Next route handlers (closes S-6 and known issue 5).
+3. **SMTP email notifications**, reusing the webhook delivery pattern. Tested against a local SMTP sink.
+4. **Per-provider rate quotas** on the fabric.
+5. **Nonce-based CSP** (S-2).
 6. **Playwright rendering**: needs a ~150 MB Chromium download, which counts as installing a dependency.
 
 Approvals needed from the user (prepared, not blocking):
 - Credentials for Search Console, Bing, GA4 and the Anthropic API (see INTEGRATION_STATUS.md).
 - Whether to merge `dev/adp` into `master`.
+- Whether to push to a remote, so the CI workflow can run. It is the only way to verify the Docker image and compose stack here.

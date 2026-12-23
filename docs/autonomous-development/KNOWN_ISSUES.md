@@ -10,3 +10,6 @@
 | 6 | The UI "Stop" control for running actions has not been exercised in a browser. The cancellation path under it is covered by tests. | Low. | Open. |
 | 7 | `packages/auth/` is left on disk with only an ignored `node_modules` folder after the stub was removed. | None; pnpm ignores it. Delete the folder by hand. | Cosmetic. |
 | 8 | Audit titles are stored at crawl time. | Wording fixes appear after the next crawl. | By design. |
+| 9 | Changing `SITESENSE_SECRET_KEY` makes webhook secrets (and any future stored credentials) unreadable. | Deliveries fail until webhooks are recreated. | Open: needs a key-rotation command that re-encrypts with the new key. |
+| 10 | Docker image, compose stack, systemd units and the CI workflow have never run. | Packaging may have defects. | Open: needs a push to a CI remote (user approval) or a Linux host. |
+| 11 | Webhook deliveries are kept indefinitely. | The table grows slowly. | Open: add retention alongside other housekeeping. |

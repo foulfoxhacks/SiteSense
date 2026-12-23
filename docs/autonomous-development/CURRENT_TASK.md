@@ -1,10 +1,14 @@
 # Current task
 
-**Cycle 3: packaging and CI** (roadmap item 3). Not started; selected as next.
+**Cycle 5: integration framework contract** (NEXT_ACTIONS item 1). Not started; selected as next.
 
 Acceptance criteria:
-- `infrastructure/docker/Dockerfile` (multi-stage, non-root, Node 22) and `compose.yaml` with web, worker and PostgreSQL, with health checks wired to `/api/health` and `WORKER_HEALTH_PORT`.
-- `infrastructure/systemd/sitesense.service` and `sitesense-worker.service`, running as an unprivileged user with an `EnvironmentFile`.
-- `.github/workflows/ci.yml`: install, typecheck, tests on PGlite, and tests on a PostgreSQL service container.
-- Documentation in docs/install.md.
-- Honest status: these files cannot be built or run on the current development machine (no Docker, no systemd). Mark them "implemented, unverified" until a CI run or a Linux host confirms them.
+- A `packages/integrations` package defining one provider contract. It covers:
+  - `install`, `configure`, `authorize`, `validate`, `health`, `sync` and `revoke`.
+  - Typed config schemas.
+  - Capability flags.
+  - Credential storage through `encryptSecret`.
+- A registry the web app reads, so Settings → Integrations lists providers from code rather than a static list.
+- The generic webhook (cycle 4) reimplemented as the first provider behind the contract, with its existing tests still passing unchanged.
+- Health results stored and shown, with no fabricated state for providers that are not connected.
+- Tests: the contract lifecycle on a fake provider, the webhook provider through the contract, and workspace isolation.

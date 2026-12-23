@@ -19,7 +19,7 @@ States:
 | AutoPilot | Website remediation | not built | No operation changes a website. |
 | AutoPilot | AI providers | not built | No LLM integration; everything is deterministic. |
 | Platform | Auth, RBAC, workspaces, API keys | working | |
-| Platform | REST API | partial | Read endpoints, crawl creation, exports, OpenAPI. No webhooks. |
+| Platform | REST API | partial | Read endpoints, crawl creation, exports, OpenAPI, outbound webhooks. |
 | Platform | Job queue (Execution Fabric) | working | PostgreSQL queue in place of BullMQ/Redis: leases with fencing, idempotency keys, concurrency keys, cooperative cancellation, worker registry, single scheduler. Tested on PostgreSQL 17 with multiple worker processes. No per-provider rate quotas yet. |
 | Reliability | Recovery supervisor | working | Process supervision only; no DNS/TLS monitoring of external sites. |
 | Reliability | Backup and restore | working | Logical, schema-versioned. |
@@ -29,4 +29,4 @@ States:
 | Developer | GitHub, Discord and Telegram growth | not built | |
 | Experiments | ConversionPilot, ViralLab, Digital Twin | not built | |
 | Integration | Framework adapters, plugin SDK, MCP server | not built | Standalone crawling works for any site. |
-| Notifications | External delivery | not built | In-app only. |
+| Notifications | External delivery | partial | Signed webhooks with retries and SSRF checks. No email, Discord or Telegram. |

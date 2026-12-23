@@ -4,7 +4,7 @@
  * change another's rows (covered by tests/workspace-isolation.test.ts).
  */
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
-import { hashPassword, randomToken, sha256, verifyPassword } from "@sitesense/core";
+import { encryptSecret, eventMatches, hashPassword, randomToken, sha256, verifyPassword } from "@sitesense/core";
 import type { BudgetKind, BudgetState, PolicyRule, Role } from "@sitesense/policies";
 import type { Db } from "./client";
 import * as t from "./schema";
@@ -643,6 +643,7 @@ export async function notify(db: Db, workspaceId: string, n: { kind: string; sev
     if (dup) return null;
   }
   const [row] = await db.insert(t.notifications).values({ workspaceId, ...n }).returning();
+  await emitEvent(db, workspaceId, `notification.${n.kind}`, { id: row!.id, kind: n.kind, severity: n.severity, title: n.title, body: n.body ?? null, link: n.link ?? null, createdAt: row!.createdAt });
   return row!;
 }
 
@@ -694,4 +695,81 @@ export async function releaseLease(db: Db, name: string, holder: string) {
 export async function findJobByIdempotencyKey(db: Db, workspaceId: string, key: string) {
   const [j] = await db.select().from(t.jobs).where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.idempotencyKey, key)));
   return j ?? null;
+}
+
+// ---- Outbound webhooks ---------------------------------------------------------------------
+
+export const WEBHOOK_JOB = "webhook.deliver";
+/** Disable a webhook after this many consecutive failed deliveries (each already retried). */
+export const WEBHOOK_DISABLE_AFTER = 20;
+
+/** Creates a webhook; returns the signing secret once. `secretKey` is SITESENSE_SECRET_KEY. */
+export async function createWebhook(db: Db, workspaceId: string, w: { url: string; description?: string; events: string[]; allowPrivateNetwork?: boolean; createdBy?: string }, secretKey: string) {
+  const secret = `whsec_${randomToken(24)}`;
+  const [row] = await db.insert(t.webhooks).values({
+    workspaceId, url: w.url, description: w.description ?? "", events: w.events, allowPrivateNetwork: w.allowPrivateNetwork ?? false,
+    secretEnvelope: encryptSecret(secret, secretKey), createdBy: w.createdBy ?? null,
+  }).returning();
+  const { secretEnvelope: _omit, ...pub } = row!;
+  return { webhook: pub, secret };
+}
+
+const publicWebhook = { id: t.webhooks.id, url: t.webhooks.url, description: t.webhooks.description, events: t.webhooks.events, enabled: t.webhooks.enabled, allowPrivateNetwork: t.webhooks.allowPrivateNetwork, consecutiveFailures: t.webhooks.consecutiveFailures, lastDeliveryAt: t.webhooks.lastDeliveryAt, createdAt: t.webhooks.createdAt };
+
+export async function listWebhooks(db: Db, workspaceId: string) {
+  return db.select(publicWebhook).from(t.webhooks).where(eq(t.webhooks.workspaceId, workspaceId)).orderBy(asc(t.webhooks.createdAt));
+}
+
+export async function deleteWebhook(db: Db, workspaceId: string, id: string) {
+  const r = await db.delete(t.webhooks).where(and(eq(t.webhooks.workspaceId, workspaceId), eq(t.webhooks.id, id))).returning({ id: t.webhooks.id });
+  return r.length > 0;
+}
+
+export async function setWebhookEnabled(db: Db, workspaceId: string, id: string, enabled: boolean) {
+  await db.update(t.webhooks).set({ enabled, ...(enabled ? { consecutiveFailures: 0 } : {}) }).where(and(eq(t.webhooks.workspaceId, workspaceId), eq(t.webhooks.id, id)));
+}
+
+/** Records an event and queues one delivery per enabled webhook subscribed to it. */
+export async function emitEvent(db: Db, workspaceId: string, event: string, data: unknown, onlyWebhookId?: string) {
+  const hooks = await db.select({ id: t.webhooks.id, events: t.webhooks.events }).from(t.webhooks)
+    .where(and(eq(t.webhooks.workspaceId, workspaceId), eq(t.webhooks.enabled, true), onlyWebhookId ? eq(t.webhooks.id, onlyWebhookId) : undefined));
+  const ids: string[] = [];
+  for (const h of hooks) {
+    if (!onlyWebhookId && !eventMatches(h.events, event)) continue;
+    const [d] = await db.insert(t.webhookDeliveries).values({ workspaceId, webhookId: h.id, event, payload: { event, workspaceId, occurredAt: new Date().toISOString(), data } }).returning({ id: t.webhookDeliveries.id });
+    await enqueueJob(db, workspaceId, WEBHOOK_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `webhook-delivery:${d!.id}`, concurrencyKey: `webhook:${h.id}`, concurrencyLimit: 2 });
+    ids.push(d!.id);
+  }
+  return ids;
+}
+
+/** Delivery plus its webhook, including the encrypted secret (worker use only). */
+export async function deliveryForSending(db: Db, workspaceId: string, deliveryId: string) {
+  const [r] = await db.select({ d: t.webhookDeliveries, w: t.webhooks }).from(t.webhookDeliveries)
+    .innerJoin(t.webhooks, eq(t.webhooks.id, t.webhookDeliveries.webhookId))
+    .where(and(eq(t.webhookDeliveries.workspaceId, workspaceId), eq(t.webhookDeliveries.id, deliveryId)));
+  return r ?? null;
+}
+
+export async function recordDeliveryAttempt(db: Db, workspaceId: string, deliveryId: string, webhookId: string, r: { ok: boolean; final: boolean; responseStatus?: number; error?: string; durationMs: number }) {
+  await db.update(t.webhookDeliveries).set({
+    attempts: sql`${t.webhookDeliveries.attempts} + 1`,
+    status: r.ok ? "succeeded" : r.final ? "failed" : "pending",
+    responseStatus: r.responseStatus ?? null, error: r.error?.slice(0, 1000) ?? null, durationMs: r.durationMs,
+    deliveredAt: r.ok ? new Date() : null,
+  }).where(and(eq(t.webhookDeliveries.workspaceId, workspaceId), eq(t.webhookDeliveries.id, deliveryId)));
+  if (r.ok) {
+    await db.update(t.webhooks).set({ consecutiveFailures: 0, lastDeliveryAt: new Date() }).where(eq(t.webhooks.id, webhookId));
+  } else if (r.final) {
+    await db.update(t.webhooks).set({
+      consecutiveFailures: sql`${t.webhooks.consecutiveFailures} + 1`,
+      enabled: sql`${t.webhooks.consecutiveFailures} + 1 < ${WEBHOOK_DISABLE_AFTER}`,
+    }).where(eq(t.webhooks.id, webhookId));
+  }
+}
+
+export async function listDeliveries(db: Db, workspaceId: string, limit = 50) {
+  return db.select({ d: t.webhookDeliveries, url: t.webhooks.url }).from(t.webhookDeliveries)
+    .innerJoin(t.webhooks, eq(t.webhooks.id, t.webhookDeliveries.webhookId))
+    .where(eq(t.webhookDeliveries.workspaceId, workspaceId)).orderBy(desc(t.webhookDeliveries.createdAt)).limit(limit);
 }

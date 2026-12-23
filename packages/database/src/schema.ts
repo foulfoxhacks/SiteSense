@@ -292,6 +292,39 @@ export const jobs = pgTable("jobs", {
   index("jobs_concurrency").on(t.concurrencyKey, t.status),
 ]);
 
+// ---- Outbound webhooks ----------------------------------------------------------
+export const webhooks = pgTable("webhooks", {
+  id: id(),
+  workspaceId: ws(),
+  url: text("url").notNull(),
+  description: text("description").notNull().default(""),
+  /** HMAC signing secret, AES-256-GCM encrypted with SITESENSE_SECRET_KEY. */
+  secretEnvelope: text("secret_envelope").notNull(),
+  /** Event names or prefixes ending in "*", e.g. ["notification.*"]. */
+  events: jsonb("events").$type<string[]>().notNull(),
+  enabled: boolean("enabled").notNull().default(true),
+  allowPrivateNetwork: boolean("allow_private_network").notNull().default(false),
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  lastDeliveryAt: timestamp("last_delivery_at", { withTimezone: true }),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+}, (t) => [index("webhooks_ws").on(t.workspaceId)]);
+
+export const webhookDeliveries = pgTable("webhook_deliveries", {
+  id: id(),
+  workspaceId: ws(),
+  webhookId: uuid("webhook_id").notNull().references(() => webhooks.id, { onDelete: "cascade" }),
+  event: text("event").notNull(),
+  payload: jsonb("payload").notNull(),
+  status: text("status", { enum: ["pending", "succeeded", "failed"] }).notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  responseStatus: integer("response_status"),
+  error: text("error"),
+  durationMs: integer("duration_ms"),
+  createdAt: createdAt(),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+}, (t) => [index("webhook_deliveries_hook").on(t.webhookId, t.createdAt)]);
+
 /** Named leases: exactly one holder at a time (for example the AutoPilot scheduler across many workers). */
 export const leases = pgTable("leases", {
   name: text("name").primaryKey(),

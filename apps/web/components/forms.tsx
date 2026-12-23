@@ -1,6 +1,7 @@
 "use client";
-import { useActionState, useState } from "react";
-import { addRuleAction, addWebsite, createApiKeyAction, type FormState } from "@/app/app/actions";
+import { startTransition, useActionState, useEffect, useState } from "react";
+import { addRuleAction, addWebsite, createApiKeyAction, createWebhookAction, type FormState } from "@/app/app/actions";
+import { WEBHOOK_EVENT_CHOICES } from "@/lib/webhook-events";
 import { buttonClass, inputClass, labelClass } from "./ui";
 
 function Feedback({ state }: { state: FormState }) {
@@ -73,6 +74,47 @@ export function CreateApiKeyForm({ scopes }: { scopes: string[] }) {
       <Feedback state={state} />
       {state?.secret && (
         <div className="flex flex-wrap items-center gap-2 rounded border border-accent/50 bg-accent/10 p-3">
+          <code className="break-all font-mono text-[12.5px]">{state.secret}</code>
+          <button type="button" className={buttonClass.secondary} onClick={() => { void navigator.clipboard.writeText(state.secret!); setCopied(true); }}>{copied ? "Copied" : "Copy"}</button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+export function CreateWebhookForm() {
+  const [state, action, pending] = useActionState<FormState, FormData>(createWebhookAction, undefined);
+  const [copied, setCopied] = useState(false);
+  // Controlled so a refused submission keeps what was typed (React resets uncontrolled fields after an action).
+  const [url, setUrl] = useState("");
+  const [description, setDescription] = useState("");
+  const [allowPrivate, setAllowPrivate] = useState(false);
+  const [events, setEvents] = useState<string[]>(["notification.*"]);
+  // Clear the fields once a webhook was added; keep them when the server refused the input.
+  useEffect(() => {
+    if (state?.secret) { setUrl(""); setDescription(""); setAllowPrivate(false); setEvents(["notification.*"]); setCopied(false); }
+  }, [state]);
+  return (
+    // Submitted by hand so React does not reset the form DOM under these controlled inputs.
+    <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} className="space-y-3">
+      <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
+        <div><label htmlFor="wh-url" className={labelClass}>Endpoint URL</label><input id="wh-url" name="url" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://hooks.example.com/sitesense" className={inputClass} /></div>
+        <div><label htmlFor="wh-desc" className={labelClass}>Description (optional)</label><input id="wh-desc" name="description" maxLength={120} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ops channel relay" className={inputClass} /></div>
+      </div>
+      <fieldset>
+        <legend className={labelClass}>Send these events</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+          {WEBHOOK_EVENT_CHOICES.map((c) => (
+            <label key={c.value} className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="events" value={c.value} checked={events.includes(c.value)} onChange={(e) => setEvents((cur) => e.target.checked ? [...cur, c.value] : cur.filter((x) => x !== c.value))} className="accent-[var(--accent)]" />{c.label} <span className="font-mono text-[11.5px] text-muted">{c.value}</span></label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={allowPrivate} onChange={(e) => setAllowPrivate(e.target.checked)} className="accent-[var(--accent)]" />Allow private network (for an endpoint on your own network; otherwise private and local addresses are refused)</label>
+      <button className={buttonClass.primary} disabled={pending} type="submit">Add webhook</button>
+      <Feedback state={state} />
+      {state?.secret && (
+        <div className="flex flex-wrap items-center gap-2 rounded border border-accent/50 bg-accent/10 p-3">
+          <span className="text-[12px] text-muted">Signing secret</span>
           <code className="break-all font-mono text-[12.5px]">{state.secret}</code>
           <button type="button" className={buttonClass.secondary} onClick={() => { void navigator.clipboard.writeText(state.secret!); setCopied(true); }}>{copied ? "Copied" : "Copy"}</button>
         </div>

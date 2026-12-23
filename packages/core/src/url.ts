@@ -165,8 +165,9 @@ export interface SafeFetchResult {
 
 export interface SafeFetchOptions extends UrlSafetyOptions {
   maxRedirects?: number;
-  method?: "GET" | "HEAD";
+  method?: "GET" | "HEAD" | "POST";
   headers?: Record<string, string>;
+  body?: string;
   timeoutMs?: number;
   fetchImpl?: typeof fetch;
 }
@@ -187,6 +188,7 @@ export async function safeFetch(url: string, opts: SafeFetchOptions = {}): Promi
       method: opts.method ?? "GET",
       redirect: "manual",
       headers: opts.headers,
+      body: opts.method === "POST" ? opts.body : undefined,
       signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
     });
     const loc = res.headers.get("location");
