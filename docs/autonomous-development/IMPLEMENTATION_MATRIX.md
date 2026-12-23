@@ -58,7 +58,8 @@ Code existing is not completion.
 | Experiments beyond A/B (ViralLab) | not started | |
 | Digital Twin previews (static served; Next.js source-level) | implemented, verified on fixture projects | `tests/twin.test.ts` |
 | Remediation with approval, verification and rollback | implemented, verified on fixture projects and a WordPress mock | `tests/remediation.test.ts`, `apps/web/test/api.test.ts`; real WordPress needs credentials |
-| MCP server, plugin SDK | not started | |
+| MCP server (stdio, Streamable HTTP) | implemented, verified with the official MCP client | `apps/web/test/mcp.test.ts` (in-memory and HTTP through the route), `tests/mcp-stdio.test.ts` (child process); not tested with a third-party AI client |
+| Plugin SDK (audit checks, providers, adapters) | implemented, verified with the example plugin | `tests/plugins.test.ts`; live crawl in the running app showed the plugin finding; no sandbox |
 | Webhook notifications | implemented, verified | signed, retried, SSRF-checked, auto-disabled; 7 tests + browser check |
 | Email notifications (SMTP) | implemented, verified | `tests/email.test.ts` (17 tests) against a local SMTP sink: STARTTLS, implicit TLS, AUTH PLAIN/LOGIN, no downgrade, SSRF, header injection, retries, permanent refusals, auto-disable; browser check with a test email through the embedded worker. No real mail server tested |
 | Docker image + compose | implemented, verified | CI job `container` builds the image and brings up PostgreSQL + web + worker; health reports postgres and a running worker |

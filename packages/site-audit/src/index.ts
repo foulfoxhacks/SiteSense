@@ -227,9 +227,48 @@ export function runAudit(crawl: CrawlResult, opts: AuditOptions = {}): Finding[]
   }
   if (withoutXDefault.length) add({ checkId: "hreflang.no-x-default", category: "international", severity: "info", title: `${withoutXDefault.length} pages with hreflang have no x-default`, affectedUrls: withoutXDefault, evidence: { pages: withoutXDefault.length }, fingerprint: "hreflang.no-x-default", remediation: "Optional: add hreflang=\"x-default\" for the page shown to users whose language matches none of the alternates." });
 
+  // Checks registered by plugins. A check that throws or returns malformed findings is skipped and reported.
+  for (const c of extraChecks) {
+    try {
+      for (const f of c.run(crawl)) {
+        if (!f || typeof f.title !== "string" || !Array.isArray(f.affectedUrls) || !SEVERITIES.includes(f.severity)) throw new Error("returned a malformed finding");
+        add({ ...f, checkId: c.id, category: c.category, evidence: f.evidence ?? {}, remediation: f.remediation ?? "", fingerprint: f.fingerprint ? `${c.id}:${f.fingerprint}` : undefined });
+      }
+    } catch (e) {
+      checkErrors.set(c.id, (e as Error).message);
+    }
+  }
+
   const order: Severity[] = ["critical", "high", "medium", "low", "info"];
   return out.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
 }
+
+// ---- Plugin checks ------------------------------------------------------------------
+
+const SEVERITIES: Severity[] = ["critical", "high", "medium", "low", "info"];
+/** A check added by a plugin. Its findings get the check's id and category; ids must start with "plugin.". */
+export interface AuditCheck {
+  id: string;
+  category: Finding["category"];
+  title: string;
+  run(crawl: CrawlResult): Array<Omit<FindingDraft, "checkId" | "category" | "evidence" | "remediation"> & { evidence?: Record<string, unknown>; remediation?: string }>;
+}
+// Process-wide (globalThis), so registrations made through one bundled copy of this module (Next.js
+// can give each route its own) are seen by all of them.
+const g = globalThis as Record<symbol, unknown>;
+const extraChecks = (g[Symbol.for("sitesense.auditChecks")] ??= []) as AuditCheck[];
+const checkErrors = (g[Symbol.for("sitesense.auditCheckErrors")] ??= new Map<string, string>()) as Map<string, string>;
+const CATEGORIES: Finding["category"][] = ["indexability", "links", "metadata", "content", "security", "performance", "accessibility", "international", "structured-data", "crawlability"];
+
+export function registerAuditCheck(c: AuditCheck): () => void {
+  if (!/^plugin\.[a-z0-9-]+\.[a-z0-9-]+$/.test(c.id)) throw new Error(`Audit check id "${c.id}" must look like plugin.<plugin>.<check>`);
+  if (!CATEGORIES.includes(c.category)) throw new Error(`Audit check "${c.id}" has an unknown category`);
+  if (typeof c.run !== "function") throw new Error(`Audit check "${c.id}" has no run function`);
+  if (extraChecks.some((x) => x.id === c.id)) throw new Error(`Audit check "${c.id}" is already registered`);
+  extraChecks.push(c);
+  return () => { const i = extraChecks.indexOf(c); if (i >= 0) extraChecks.splice(i, 1); checkErrors.delete(c.id); };
+}
+export const listAuditChecks = () => extraChecks.map((c) => ({ id: c.id, category: c.category, title: c.title, lastError: checkErrors.get(c.id) ?? null }));
 
 export function summarize(findings: Finding[]): Record<Severity, number> {
   const s: Record<Severity, number> = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };

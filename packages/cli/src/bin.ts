@@ -12,6 +12,8 @@ import { parseRobots, parseSitemap, DEFAULT_USER_AGENT } from "@sitesense/crawli
 import * as repo from "@sitesense/database";
 import { approve, propose, runOnce, scoreFinding, TERMINAL } from "@sitesense/autopilot";
 import { toCsv } from "./csv";
+import { startStdioServer } from "@sitesense/mcp";
+import { ensurePluginsLoaded } from "@sitesense/plugins";
 
 type Flags = Record<string, string | boolean>;
 function parseArgs(argv: string[]): { cmd: string; args: string[]; flags: Flags } {
@@ -42,6 +44,7 @@ const HELP: Record<string, string> = {
   users: "sitesense users reset-password <email> [--password P]\n  Sets a new password for a user (prompts when --password is omitted) and signs out all of that user's sessions.",
   backup: "sitesense backup <file>\n  Writes a logical backup (gzip JSON lines, all tables, with schema version). Works for embedded and PostgreSQL databases; stop SiteSense first when using the embedded database.",
   secrets: "sitesense secrets rotate [--dry-run] [--write-env] | secrets generate\n  rotate: re-encrypts every stored credential from SITESENSE_SECRET_KEY to SITESENSE_NEW_SECRET_KEY in one transaction (stop SiteSense first). --dry-run only checks that everything decrypts. --write-env then replaces SITESENSE_SECRET_KEY in ./.env. generate: prints a new random key.",
+  mcp: "sitesense mcp\n  Runs the MCP server on stdio for one API key (SITESENSE_API_KEY). Tools are limited to the key's scopes; every call is audited; no tool can approve anything. With the embedded database, stop SiteSense first or use the HTTP endpoint /api/mcp instead.",
   restore: "sitesense restore <file> [--force]\n  Restores a backup into an empty database (or replaces contents with --force). Refuses backups from a different schema version.",
 };
 
@@ -445,6 +448,23 @@ async function cmdStart(flags: Flags) {
   await new Promise((res) => child.on("exit", res));
 }
 
+/** MCP on stdio: stdout carries the protocol only; messages for people go to stderr. */
+async function cmdMcp() {
+  const key = process.env.SITESENSE_API_KEY;
+  if (!key) die("Set SITESENSE_API_KEY to a SiteSense API key (Settings, API keys).");
+  const h = await repo.openDatabase().catch((e: Error) => die(e.message));
+  if ((await repo.pendingMigrations(h.db)).length) die("Database has pending migrations. Run: sitesense init");
+  await ensurePluginsLoaded();
+  try {
+    await startStdioServer(h.db, key!, { secretKey: process.env.SITESENSE_SECRET_KEY });
+  } catch (e) {
+    await h.close();
+    die((e as Error).message);
+  }
+  process.stderr.write("SiteSense MCP server running on stdio.\n");
+  process.stdin.on("end", () => { void h.close().finally(() => process.exit(0)); });
+}
+
 async function main() {
   loadEnvFile();
   const { cmd, args, flags } = parseArgs(process.argv.slice(2));
@@ -469,6 +489,7 @@ async function main() {
     case "secrets": return cmdSecrets(args, flags);
     case "backup": return cmdBackup(args);
     case "restore": return cmdRestore(args, flags);
+    case "mcp": return cmdMcp();
     default: die(`Unknown command '${cmd}'. Run: sitesense help`);
   }
 }

@@ -19,6 +19,7 @@
     "e2e:multiworker": "tsx scripts/e2e-multiworker.ts"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
     "@sitesense/adapters": "workspace:*",
     "@sitesense/ai": "workspace:*",
     "@sitesense/autopilot": "workspace:*",
@@ -31,6 +32,8 @@
     "@sitesense/duplicate-sense": "workspace:*",
     "@sitesense/integrations": "workspace:*",
     "@sitesense/keyword-brain": "workspace:*",
+    "@sitesense/mcp": "workspace:*",
+    "@sitesense/plugins": "workspace:*",
     "@sitesense/policies": "workspace:*",
     "@sitesense/rank-sense": "workspace:*",
     "@sitesense/renderer": "workspace:*",

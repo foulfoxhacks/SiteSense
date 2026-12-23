@@ -2,6 +2,15 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 26 (2026-12-23): MCP server and plugin SDK (Phase D item 22)
+
+- **`@sitesense/mcp`** (official SDK v2, TD-25): `createSiteSenseMcpServer` with nine tools: websites, crawls, findings, keywords, rankings, conversions and remediations (read), `crawl_start` (AutoPilot `propose`) and `remediation_propose` (`proposeRemediation`; approval stays with people). The key's scope is checked per call with `principalHas`. Each call writes an `mcp.tool` audit row (ok, denied or error, and the transport). Internal error details stay in the audit log.
+- **Transports**: Streamable HTTP at `/api/mcp` (stateless; Bearer API key through the REST API's `authenticateBearer`, which was extracted from `authorize` with the same rate limits; Origin check; 1 MB body cap after reading). stdio via `sitesense mcp` with `SITESENSE_API_KEY`.
+- **`@sitesense/plugins`**: `definePlugin`, `loadPlugins`/`ensurePluginsLoaded` (`SITESENSE_PLUGIN_DIR`; web, worker, CLI mcp), `registerCheck`/`registerProvider`/`registerAdapter`, per-plugin errors, undo of a failed setup, `unloadPlugins`. `@sitesense/site-audit` gained `registerAuditCheck` (ids `plugin.<name>.<check>`, failures recorded and skipped).
+- **Example plugin** `examples/plugins/placeholder-text` (placeholder titles and headings).
+- **Bugs found in the live check and fixed**: (1) the plugin `import()` was rewritten by the Next.js bundler ("expression is too dynamic"), fixed with bundler-ignore hints; (2) registries were module-level arrays, which separate route bundles would not share, so they moved to `globalThis`.
+- **Docs**: docs/mcp.md, docs/plugins.md, configuration, api, security; capability matrix (MCP server working, Plugin SDK partial), TD-25, S-28, KNOWN_ISSUES 32.
+
 ## Cycle 25 (2026-12-23): Digital Twin previews (Phase D item 21)
 
 - **`@sitesense/adapters` twin.ts**: `copyToTwin` (into `<data dir>/twins`; skips links, dot files, node_modules and build folders; capped at 20,000 files / 200 MB), `removeTwin` (only inside the twins folder), `sweepTwins` (leftovers, at worker start), preview servers on 127.0.0.1 with a cap (`SITESENSE_PREVIEW_MAX`, default 3) and time limit (`SITESENSE_PREVIEW_TTL_MINUTES`, default 30) after which the copy is deleted; `confinedFetch` so a preview crawl never requests another host.

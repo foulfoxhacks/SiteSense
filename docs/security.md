@@ -25,6 +25,10 @@ All limits are counted in the database, so they hold however many web processes 
 - Budgets (pages crawled, API calls and so on) are taken atomically before work starts. A spent budget stops the action.
 - The current operations only read websites and write SiteSense's own records. No operation changes a website.
 
+## MCP and plugins
+
+The MCP server (`/api/mcp`, `sitesense mcp`) accepts API keys only, checks the key's scopes on every call, audits every call, and has no tool that approves, applies or publishes. Plugins from `SITESENSE_PLUGIN_DIR` run in-process with full server privileges, with **no sandbox**. Install only plugins you have read or trust. See [mcp.md](mcp.md) and [plugins.md](plugins.md).
+
 ## Outbound requests (SSRF)
 
 Every crawler request resolves DNS first and refuses private, loopback, link-local, CGNAT, cloud-metadata and IPv6 unique-local addresses. Every redirect hop is checked again. Crawling a private network needs an explicit per-website opt-in (`allowPrivateNetwork`), and the UI shows that setting.

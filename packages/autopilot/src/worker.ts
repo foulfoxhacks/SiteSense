@@ -17,6 +17,7 @@ import { deliverChat } from "./chat";
 import { applyRemediationJob, rollbackRemediationJob, settleAbandonedRemediation } from "./remediation";
 import { previewRemediationJob, REMEDIATION_PREVIEW_JOB } from "./twin";
 import { previewLimits, sweepTwins, twinsDir } from "@sitesense/adapters";
+import { ensurePluginsLoaded } from "@sitesense/plugins";
 
 export interface JobContext { signal: AbortSignal; heartbeat: () => Promise<void> }
 export type JobHandler = (db: Db, job: repo.ClaimedJob, ctx: JobContext) => Promise<unknown>;
@@ -148,6 +149,8 @@ export async function runWorker(o: WorkerOptions) {
   const tickEvery = o.tickEveryMs ?? 60_000;
   if (o.register !== false) await repo.registerWorker(o.db, { id: o.workerId, hostname: hostname(), pid: process.pid, jobTypes: JOB_TYPES, version: o.version ?? "0.1.0" });
   let lastTick = 0;
+  // Plugins from SITESENSE_PLUGIN_DIR (once per process); failures are logged and never stop the worker.
+  await ensurePluginsLoaded().catch((e) => log.error("plugins.load-failed", { error: (e as Error).message }));
   log.info("worker.start");
   // Twin copies left by a stopped process (their preview servers died with it).
   void sweepTwins(twinsDir(), previewLimits().ttlMs).catch(() => undefined);

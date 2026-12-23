@@ -1,0 +1,21 @@
+{
+  "name": "@sitesense/mcp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@modelcontextprotocol/server": "2.6.0",
+    "@sitesense/adapters": "workspace:*",
+    "@sitesense/autopilot": "workspace:*",
+    "@sitesense/database": "workspace:*",
+    "@sitesense/keyword-brain": "workspace:*",
+    "@sitesense/policies": "workspace:*",
+    "@sitesense/rank-sense": "workspace:*",
+    "zod": "^4.2.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0"
+  }
+}

@@ -37,7 +37,9 @@ const BUILT_IN: readonly ProviderEntry[] = [
   planned("openai-compatible", "OpenAI-compatible endpoint", "ai", "The endpoint URL and, if it needs one, a key."),
 ];
 
-const extra: ProviderEntry[] = [];
+// Process-wide (globalThis), so registrations made through one bundled copy of this module (Next.js
+// can give each route its own) are seen by all of them.
+const extra: ProviderEntry[] = ((globalThis as Record<symbol, unknown>)[Symbol.for("sitesense.providers")] ??= []) as ProviderEntry[];
 
 /** Built-in providers plus any registered at runtime (tests; later, plugins). */
 export function listProviders(): readonly ProviderEntry[] {

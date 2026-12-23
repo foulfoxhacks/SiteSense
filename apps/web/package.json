@@ -21,6 +21,8 @@
     "@sitesense/duplicate-sense": "workspace:*",
     "@sitesense/integrations": "workspace:*",
     "@sitesense/keyword-brain": "workspace:*",
+    "@sitesense/mcp": "workspace:*",
+    "@sitesense/plugins": "workspace:*",
     "@sitesense/policies": "workspace:*",
     "@sitesense/rank-sense": "workspace:*",
     "@sitesense/renderer": "workspace:*",

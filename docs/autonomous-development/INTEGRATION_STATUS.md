@@ -103,3 +103,9 @@ Research record: each integration gets a section here before implementation, cov
 - Auth: HTTP Basic with user name and Application Password; the password is encrypted at rest and never logged. Every request goes through `safeFetch` with redirects off.
 - Assumptions not verified against a real site: Yoast and Rank Math meta keys (`_yoast_wpseo_*`, `rank_math_*`) appear in REST `meta` only when registered with `show_in_rest`; Yoast `_yoast_wpseo_meta-robots-noindex` uses "1" for noindex and "2" for index; `yoast_head_json` is present when Yoast's REST output is on; `rest_route` fallback for sites without pretty permalinks is not built.
 - Decision: SEO fields only through plugin meta; no post-title changes; JSON-LD, robots.txt and sitemaps refused.
+
+## Model Context Protocol (cycle 26)
+
+- Library: `@modelcontextprotocol/server` 2.6.0 (runtime), `@modelcontextprotocol/client` 2.6.0 (tests only). Read from the installed package's README and type definitions: protocol versions 2025-11-25 (latest) down to 2024-11-05, stateless Streamable HTTP for 2025-era clients, `serveStdio` for stdio.
+- Verified with the SDK's own client: in-process, over HTTP through the route handler, and over stdio against the `sitesense mcp` child process. Not verified with a third-party AI application.
+- No registration in any Claude or IDE configuration was made; users add the server to their client themselves.

@@ -37,7 +37,9 @@ const BUILT_IN: AdapterFactory[] = [
     },
   },
 ];
-const extra: AdapterFactory[] = [];
+// Process-wide (globalThis), so registrations made through one bundled copy of this module (Next.js
+// can give each route its own) are seen by all of them.
+const extra: AdapterFactory[] = ((globalThis as Record<symbol, unknown>)[Symbol.for("sitesense.adapters")] ??= []) as AdapterFactory[];
 
 export function listAdapterFactories(): readonly AdapterFactory[] { return [...BUILT_IN, ...extra]; }
 export function getAdapterFactory(kind: string) { return listAdapterFactories().find((f) => f.kind === kind); }

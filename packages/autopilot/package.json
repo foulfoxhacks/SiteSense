@@ -16,6 +16,7 @@
     "@sitesense/database": "workspace:*",
     "@sitesense/duplicate-sense": "workspace:*",
     "@sitesense/integrations": "workspace:*",
+    "@sitesense/plugins": "workspace:*",
     "@sitesense/policies": "workspace:*",
     "@sitesense/rank-sense": "workspace:*",
     "@sitesense/renderer": "workspace:*",

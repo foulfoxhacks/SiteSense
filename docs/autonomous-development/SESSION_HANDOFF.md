@@ -2,6 +2,14 @@
 
 Read this first in a new session. Never rely on memory of a previous session; the repository is the state.
 
+## Status at the end of Phase D (2026-12-23)
+
+Phase D (roadmap 19 to 22) is done as far as credentials allow; see CURRENT_STATE.md, "Whole-project status". In short:
+- **Works and verified locally**: crawl, audit, rendering, duplicates, competitors, AnswerSense, ConversionPilot, AutoPilot and the Execution Fabric, webhooks and email, REST API, MCP server, plugin SDK, adapters and remediation on local static and Next.js projects, static Digital Twin previews.
+- **Mock-verified only**: Search Console, KeywordBrain and RankSense, the Anthropic provider and ContentForge, Mastodon publishing, GitHub, Discord and Telegram, WordPress.
+- **Unverified**: systemd units, the rendering Docker variant, remediation on a real deployed site, MCP with a third-party client.
+- **Needs credentials**: listed in NEXT_ACTIONS.md.
+
 ## Resume procedure
 
 1. The remote is `origin` = https://github.com/foulfoxhacks/sitesense (private). Push `dev/adp` after each validated commit. Run `git status`, `git log --oneline -5` and `git branch`. Development happens on `dev/adp`; `master` holds the baseline.

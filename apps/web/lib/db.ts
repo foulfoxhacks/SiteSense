@@ -1,5 +1,6 @@
 import "server-only";
 import { migrate, openDatabase, type DbHandle } from "@sitesense/database";
+import { ensurePluginsLoaded } from "@sitesense/plugins";
 
 const g = globalThis as unknown as { __sitesenseDb?: Promise<DbHandle> };
 
@@ -8,6 +9,7 @@ export function getDb(): Promise<DbHandle> {
   g.__sitesenseDb ??= (async () => {
     const h = await openDatabase();
     await migrate(h.db);
+    await ensurePluginsLoaded();
     return h;
   })().catch((e) => {
     g.__sitesenseDb = undefined;

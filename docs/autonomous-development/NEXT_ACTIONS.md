@@ -1,6 +1,9 @@
 # Next actions
 
-Phase D: 26 MCP server and plugin SDK (roadmap 22) is next. Cycles 23 (framework adapters), 24 (remediation) and 25 (Digital Twin previews) are done.
+Phase D (cycles 23 to 26) is done. Candidates without credentials:
+1. A Plugins page in the app (loaded plugins, their checks and last errors; `listLoadedPlugins`, `listAuditChecks` exist).
+2. MCP: resources and prompts (only tools exist now); test with a third-party MCP client once the user chooses one.
+3. Remediation: a site-level check after apply (a full crawl compared with the previous one).
 
 Earlier candidates, still open:
 

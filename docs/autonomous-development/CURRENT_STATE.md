@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 298/298 pass without Chromium (7 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 17) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 300/300 pass without Chromium (5 rendering tests skipped) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 350/350 pass without Chromium (7 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 26) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 352/352 pass without Chromium (5 rendering tests skipped) (cycle 26) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -33,6 +33,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **PublishPilot** (docs/publish.md): drafts, review, approval of the exact text by an owner or admin, scheduled publish jobs that re-check the approval, cancel, audit trail, quotas. Mastodon is the only provider, verified against a local mock only and blocked on credentials.
 - **Developer growth and chat notifications** (verified against local mocks only; each needs a token from the user): GitHub readings stored as dated observations, daily on the Execution Fabric; Discord webhook and Telegram bot posts for subscribed notifications (docs/developer-growth.md).
 - **ConversionPilot**: first-party tracking script and collection endpoint (no cookies, no IPs stored, DNT/GPC honoured, origins, size and rate limits), goals, funnels, two-variant experiments with a correctly computed two-proportion test, retention (docs/conversions.md).
+- **MCP server** (cycle 26; docs/mcp.md): nine tools over Streamable HTTP (`/api/mcp`) and stdio (`sitesense mcp`), authenticated with API keys, scope-checked and audited per call; it can request crawls and propose changes but never approve. Verified with the official MCP client.
+- **Plugin SDK** (cycle 26; docs/plugins.md): audit checks, integration providers and framework adapters from `SITESENSE_PLUGIN_DIR`, with an example plugin. No sandbox: plugins are trusted code.
 - **Digital Twin previews** (cycle 25; docs/previews.md): try a change on a served copy of a static project (127.0.0.1, capped, expiring) with a before/after audit; Next.js at source level.
 - **Remediation** (cycle 24; docs/remediation.md): typed changes to connected websites with stored diffs, approval of the exact plan, budget, verification and automatic rollback. Verified on fixture projects and a WordPress mock only.
 - **Framework adapters** (cycle 23; docs/adapters.md): static HTML and Next.js on local folders under allowed roots (verified on fixture projects), WordPress over REST with an Application Password (verified against a mock only). Typed changes planned as exact before/after edits, applied all-or-nothing, read back and reversible. Not yet used to change a site.
@@ -57,4 +59,14 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 ## What does not exist yet
 
-Everything listed as `not started` in the implementation matrix. In short: verification of Search Console, KeywordBrain and RankSense against Google itself (needs an OAuth client), content, social, developer/community growth, analytics integrations, remediation, framework adapters, AI providers other than Anthropic (and Anthropic against the real API), MCP, plugin SDK, Digital Twin, experiments, chat notifications, OAuth-based integrations.
+Everything listed as `not started` in the implementation matrix: social modules other than PublishPilot with Mastodon, ViralLab, lab performance and Core Web Vitals, analytics integrations (GA4, Bing), OAuth-based integrations other than Search Console, AI providers other than Anthropic, a plugin sandbox or catalogue.
+
+## Whole-project status (end of Phase D, 2026-12-23)
+
+**Works and verified locally** (tests on PGlite and PostgreSQL 17, CI on PostgreSQL 17 and 16, browser checks): crawling and rendering, the technical audit, DuplicateSense, CompetitorGraph, AnswerSense, ConversionPilot, AutoPilot and the Execution Fabric, webhooks and SMTP email, the REST API, backup and restore, secret rotation, framework adapters and remediation on local static and Next.js projects, Digital Twin previews of static projects, the MCP server and the plugin SDK.
+
+**Verified only against local mocks** (each needs a credential from the user to verify for real): Search Console, KeywordBrain and RankSense (a Google OAuth client), the Anthropic AI provider and ContentForge (an Anthropic API key), PublishPilot with Mastodon (an access token), GitHub, Discord and Telegram (a token, a webhook and a bot), WordPress adapters and remediation (a site URL and an Application Password, ideally on staging).
+
+**Not verified**: systemd units (no systemd host), the Docker image variant with rendering, Next.js remediation on a deployed site (needs a build and deploy by the user), the MCP server with a third-party AI client, remediation on a real deployed website.
+
+**Needs credentials or approval before it can do anything real**: everything in the mock-only list, plus Bing and GA4. Approving publishing or remediation on a real site is the user's decision.

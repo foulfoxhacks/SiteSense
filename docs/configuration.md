@@ -24,6 +24,8 @@ All settings are environment variables. The CLI reads `.env` from the current di
 | `SITESENSE_DISCORD_API_BASE` | `https://discord.com/api` | web, worker | Sends Discord webhook calls (and the webhook secret) to another origin, such as the local mock. |
 | `SITESENSE_TELEGRAM_API_BASE` | `https://api.telegram.org` | web, worker | Sends Telegram Bot API calls (and the bot token) to another origin, such as the local mock. |
 | `NODE_EXTRA_CA_CERTS` | unset | worker, web | Standard Node.js setting: a PEM file of extra trusted CAs. Use it when your SMTP server has a certificate from a private CA. |
+| `SITESENSE_PLUGIN_DIR` | unset | web, worker, `sitesense mcp` | Folder of plugins to load at start (one subfolder per plugin). Plugins run with SiteSense's full privileges; see [plugins.md](plugins.md). |
+| `SITESENSE_API_KEY` | unset | `sitesense mcp` | API key the stdio MCP server acts as; see [mcp.md](mcp.md). |
 | `SITESENSE_TEST_PG_URL` | unset | tests | Runs the database tests against a real PostgreSQL server; each test file gets its own database. |
 | `SITESENSE_PG_BIN` | bundled binaries | `scripts/pg-test-server.ts` | Directory holding `initdb` and `postgres` for the local test server. |
 

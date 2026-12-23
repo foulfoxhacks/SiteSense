@@ -12,10 +12,14 @@ export function apiError(status: number, code: string, message: string, headers?
   return NextResponse.json({ error: { code, message } }, { status, headers });
 }
 
-/** Authenticates with `Authorization: Bearer ss_...` or, for browser downloads, the session cookie. */
-export async function authorize(req: Request, perm: Permission): Promise<ApiContext | NextResponse> {
+/**
+ * Verifies `Authorization: Bearer ss_...` with the invalid-key throttles and the per-key rate limit.
+ * Returns null when the request has no Bearer token.
+ */
+export async function authenticateBearer(req: Request): Promise<(ApiContext & { keyId: string; scopes: string[] }) | NextResponse | null> {
   const auth = req.headers.get("authorization");
-  if (auth?.startsWith("Bearer ")) {
+  if (!auth?.startsWith("Bearer ")) return null;
+  {
     // An address that sent too many invalid keys is refused before any key lookup (no guessing feedback).
     const ipKey = `api-invalid:${clientIp(req.headers)}`;
     const blocked = await rateLimited(ipKey, LIMITS.invalidApiKey.limit);
@@ -31,8 +35,17 @@ export async function authorize(req: Request, perm: Permission): Promise<ApiCont
     const rl = await rateLimit(`api:${key.id}`, LIMITS.apiKey.limit, LIMITS.apiKey.windowMs);
     if (!rl.ok) return apiError(429, "rate_limited", "Too many requests", { "retry-after": String(rl.retryAfterSec) });
     const principal: Principal = { kind: "api_key", id: key.id, scopes: key.scopes };
-    if (!principalHas(principal, perm)) return apiError(403, "forbidden", `API key lacks scope ${perm}`);
-    return { workspaceId: key.workspaceId, principal };
+    return { workspaceId: key.workspaceId, principal, keyId: key.id, scopes: key.scopes };
+  }
+}
+
+/** Authenticates with `Authorization: Bearer ss_...` or, for browser downloads, the session cookie. */
+export async function authorize(req: Request, perm: Permission): Promise<ApiContext | NextResponse> {
+  const bearer = await authenticateBearer(req);
+  if (bearer instanceof NextResponse) return bearer;
+  if (bearer) {
+    if (!principalHas(bearer.principal, perm)) return apiError(403, "forbidden", `API key lacks scope ${perm}`);
+    return { workspaceId: bearer.workspaceId, principal: bearer.principal };
   }
   const s = await getSession();
   if (!s) return apiError(401, "unauthorized", "Provide an API key as a Bearer token");

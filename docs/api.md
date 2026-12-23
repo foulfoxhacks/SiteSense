@@ -2,6 +2,8 @@
 
 The base path is `/api/v1`, and the machine-readable document is at `/api/v1/openapi.json`. Authenticate with `Authorization: Bearer <key>`, using a key created under Settings → API keys. A signed-in browser session also works, for downloads. Errors use the shape `{ "error": { "code", "message" } }`.
 
+The same API keys also work for the MCP endpoint at `/api/mcp`; see [mcp.md](mcp.md).
+
 | Method | Path | Scope | Description |
 |---|---|---|---|
 | GET | `/websites` | `project.read` | Websites in the key's workspace. |
