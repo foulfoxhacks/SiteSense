@@ -1,0 +1,32 @@
+# Capability matrix
+
+This file mirrors `apps/web/lib/capabilities.ts`, which the app renders at /app/capabilities. Update both together.
+
+States:
+- **working**: implemented, connected and covered by tests or a verified end-to-end run.
+- **partial**: works within the limits stated.
+- **not built**: absent. No screen pretends otherwise.
+
+| Area | Capability | State | Notes |
+|---|---|---|---|
+| Crawling | Scout crawler | working | robots.txt (RFC 9309), sitemaps and indexes, normalisation, redirect chains, budgets, per-host rate limits, retries, checkpoint/resume, conditional requests, SSRF checks on every hop. |
+| Crawling | JavaScript rendering | not built | HTML only; Playwright is not wired in. |
+| Audit | Technical SEO audit | working | About 45 checks with evidence; new/persisting/resolved across crawls. |
+| Audit | Lab performance and Core Web Vitals | not built | Only HTML-derived indicators. No Lighthouse and no field data. |
+| Audit | Schema.org validation | partial | Checks that JSON-LD parses and has an `@type`; no vocabulary validation. |
+| Duplicates | DuplicateSense | working | Exact and near duplicates, clusters, canonical candidates, page power, exports. No semantic embeddings. |
+| AutoPilot | Policy engine and action lifecycle | working | Autonomy, rules, risk caps, budgets, approvals, events, retries, verification, Growth Memory, scheduled recrawls. |
+| AutoPilot | Website remediation | not built | No operation changes a website. |
+| AutoPilot | AI providers | not built | No LLM integration; everything is deterministic. |
+| Platform | Auth, RBAC, workspaces, API keys | working | |
+| Platform | REST API | partial | Read endpoints, crawl creation, exports, OpenAPI. No webhooks. |
+| Platform | Job queue | working | PostgreSQL queue in place of BullMQ/Redis. |
+| Reliability | Recovery supervisor | working | Process supervision only; no DNS/TLS monitoring of external sites. |
+| Reliability | Backup and restore | working | Logical, schema-versioned. |
+| Analytics | Search Console, Bing, rank tracking | not built | No search data is collected or shown. |
+| Intelligence | KeywordBrain, CompetitorGraph, LinkPilot, AnswerSense | not built | |
+| Social | TrendScout, PublishPilot and the other social modules | not built | None of the 14 platforms are connected. |
+| Developer | GitHub, Discord and Telegram growth | not built | |
+| Experiments | ConversionPilot, ViralLab, Digital Twin | not built | |
+| Integration | Framework adapters, plugin SDK, MCP server | not built | Standalone crawling works for any site. |
+| Notifications | External delivery | not built | In-app only. |

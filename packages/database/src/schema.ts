@@ -1,0 +1,328 @@
+/**
+ * SiteSense relational schema (PostgreSQL / PGlite).
+ * Every tenant-owned table carries workspace_id; repository functions always filter on it.
+ */
+import { sql } from "drizzle-orm";
+import { boolean, index, integer, jsonb, pgTable, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+
+const id = () => uuid("id").primaryKey().defaultRandom();
+const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
+const ws = () => uuid("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" });
+
+// ---- Tenancy & identity ------------------------------------------------------
+export const organizations = pgTable("organizations", { id: id(), name: text("name").notNull(), createdAt: createdAt() });
+
+export const users = pgTable("users", {
+  id: id(),
+  email: text("email").notNull(),
+  name: text("name").notNull(),
+  passwordHash: text("password_hash").notNull(),
+  disabled: boolean("disabled").notNull().default(false),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`)]);
+
+export const sessions = pgTable("sessions", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
+export const workspaces = pgTable("workspaces", {
+  id: id(),
+  organizationId: uuid("organization_id").notNull().references(() => organizations.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  slug: text("slug").notNull().unique(),
+  autonomy: text("autonomy", { enum: ["observe", "assist", "autonomous", "research"] }).notNull().default("assist"),
+  createdAt: createdAt(),
+});
+
+export const memberships = pgTable("memberships", {
+  id: id(),
+  workspaceId: ws(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  role: text("role", { enum: ["owner", "admin", "editor", "viewer"] }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("memberships_uq").on(t.workspaceId, t.userId)]);
+
+export const apiKeys = pgTable("api_keys", {
+  id: id(),
+  workspaceId: ws(),
+  name: text("name").notNull(),
+  prefix: text("prefix").notNull(),
+  keyHash: text("key_hash").notNull().unique(),
+  scopes: jsonb("scopes").$type<string[]>().notNull(),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  lastUsedAt: timestamp("last_used_at", { withTimezone: true }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true }),
+  createdAt: createdAt(),
+});
+
+// ---- Projects & assets ---------------------------------------------------------
+export const projects = pgTable("projects", { id: id(), workspaceId: ws(), name: text("name").notNull(), createdAt: createdAt() }, (t) => [index("projects_ws").on(t.workspaceId)]);
+
+export const websites = pgTable("websites", {
+  id: id(),
+  workspaceId: ws(),
+  projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  /** Explicit opt-in to crawl private-network hosts (local development only). */
+  allowPrivateNetwork: boolean("allow_private_network").notNull().default(false),
+  crawlMaxPages: integer("crawl_max_pages").notNull().default(500),
+  crawlMaxDepth: integer("crawl_max_depth").notNull().default(10),
+  crawlDelayMs: integer("crawl_delay_ms").notNull().default(500),
+  recrawlIntervalHours: integer("recrawl_interval_hours"),
+  createdAt: createdAt(),
+}, (t) => [index("websites_ws").on(t.workspaceId), uniqueIndex("websites_project_url_uq").on(t.projectId, t.url)]);
+
+export const integrations = pgTable("integrations", {
+  id: id(),
+  workspaceId: ws(),
+  provider: text("provider").notNull(),
+  status: text("status", { enum: ["not_configured", "connected", "error", "revoked"] }).notNull().default("not_configured"),
+  /** AES-256-GCM envelope; never plaintext. */
+  credentialEnvelope: text("credential_envelope"),
+  capabilities: jsonb("capabilities").$type<Record<string, boolean>>().notNull().default({}),
+  lastError: text("last_error"),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("integrations_ws_provider_uq").on(t.workspaceId, t.provider)]);
+
+// ---- Policies & budgets --------------------------------------------------------
+export const policyRules = pgTable("policy_rules", {
+  id: id(),
+  workspaceId: ws(),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+  integration: text("integration"),
+  actionType: text("action_type"),
+  resource: text("resource"),
+  effect: text("effect", { enum: ["allow", "require_approval", "deny"] }).notNull(),
+  maxRisk: text("max_risk", { enum: ["none", "low", "medium", "high", "critical"] }),
+  description: text("description"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+export const resourceBudgets = pgTable("resource_budgets", {
+  id: id(),
+  workspaceId: ws(),
+  kind: text("kind", { enum: ["crawl_pages", "ai_tokens", "api_calls", "publish_posts", "experiments"] }).notNull(),
+  period: text("period", { enum: ["day", "month"] }).notNull().default("day"),
+  limit: integer("limit").notNull(),
+  used: integer("used").notNull().default(0),
+  periodStart: timestamp("period_start", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("budgets_ws_kind_uq").on(t.workspaceId, t.kind)]);
+
+// ---- Crawling ------------------------------------------------------------------
+export const crawls = pgTable("crawls", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["queued", "running", "succeeded", "failed", "cancelled"] }).notNull().default("queued"),
+  startUrl: text("start_url").notNull(),
+  stoppedReason: text("stopped_reason"),
+  pagesCrawled: integer("pages_crawled").notNull().default(0),
+  robotsStatus: integer("robots_status"),
+  robotsTxt: jsonb("robots"),
+  sitemapUrls: jsonb("sitemap_urls").$type<string[]>().notNull().default([]),
+  sitemapErrors: jsonb("sitemap_errors").$type<string[]>().notNull().default([]),
+  checkpoint: jsonb("checkpoint"),
+  error: text("error"),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [index("crawls_ws_site").on(t.workspaceId, t.websiteId)]);
+
+export const crawlPages = pgTable("crawl_pages", {
+  id: id(),
+  workspaceId: ws(),
+  crawlId: uuid("crawl_id").notNull().references(() => crawls.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  finalUrl: text("final_url").notNull(),
+  status: integer("status"),
+  finalStatus: integer("final_status"),
+  depth: integer("depth").notNull(),
+  via: text("via").notNull(),
+  title: text("title"),
+  metaDescription: text("meta_description"),
+  canonical: text("canonical"),
+  metaRobots: text("meta_robots"),
+  wordCount: integer("word_count"),
+  bytes: integer("bytes").notNull().default(0),
+  fetchMs: integer("fetch_ms").notNull().default(0),
+  contentType: text("content_type"),
+  blockedByRobots: boolean("blocked_by_robots").notNull().default(false),
+  error: text("error"),
+  contentHash: text("content_hash"),
+  /** Full crawl record (redirect chain, headers, extract) for evidence and re-analysis. */
+  snapshot: jsonb("snapshot").notNull(),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("crawl_pages_uq").on(t.crawlId, t.url), index("crawl_pages_ws").on(t.workspaceId)]);
+
+export const crawlLinks = pgTable("crawl_links", {
+  id: id(),
+  workspaceId: ws(),
+  crawlId: uuid("crawl_id").notNull().references(() => crawls.id, { onDelete: "cascade" }),
+  fromUrl: text("from_url").notNull(),
+  toUrl: text("to_url").notNull(),
+  internal: boolean("internal").notNull(),
+  nofollow: boolean("nofollow").notNull(),
+  anchorText: text("anchor_text"),
+  targetStatus: integer("target_status"),
+}, (t) => [index("crawl_links_crawl").on(t.crawlId, t.internal)]);
+
+// ---- Findings & analysis -----------------------------------------------------
+export const findings = pgTable("findings", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  crawlId: uuid("crawl_id").notNull().references(() => crawls.id, { onDelete: "cascade" }),
+  checkId: text("check_id").notNull(),
+  category: text("category").notNull(),
+  severity: text("severity", { enum: ["critical", "high", "medium", "low", "info"] }).notNull(),
+  title: text("title").notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  affectedUrls: jsonb("affected_urls").$type<string[]>().notNull(),
+  evidence: jsonb("evidence").notNull(),
+  remediation: text("remediation").notNull(),
+  /** new | persisting | resolved — computed against the website's previous crawl. */
+  state: text("state", { enum: ["new", "persisting", "resolved"] }).notNull().default("new"),
+  createdAt: createdAt(),
+}, (t) => [index("findings_ws_crawl").on(t.workspaceId, t.crawlId), index("findings_fp").on(t.websiteId, t.fingerprint)]);
+
+export const duplicateClusters = pgTable("duplicate_clusters", {
+  id: id(),
+  workspaceId: ws(),
+  crawlId: uuid("crawl_id").notNull().references(() => crawls.id, { onDelete: "cascade" }),
+  clusterKey: text("cluster_key").notNull(),
+  kind: text("kind", { enum: ["exact", "near"] }).notNull(),
+  urls: jsonb("urls").$type<string[]>().notNull(),
+  maxSimilarity: real("max_similarity").notNull(),
+  canonicalCandidate: text("canonical_candidate").notNull(),
+  canonicalReason: text("canonical_reason").notNull(),
+});
+
+export const pageStats = pgTable("page_stats", {
+  id: id(),
+  workspaceId: ws(),
+  crawlId: uuid("crawl_id").notNull().references(() => crawls.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  contentWords: integer("content_words").notNull(),
+  matchedWords: integer("matched_words").notNull(),
+  duplicatePercent: real("duplicate_percent").notNull(),
+  pagePower: real("page_power").notNull(),
+  inlinks: integer("inlinks").notNull(),
+  outlinksInternal: integer("outlinks_internal").notNull(),
+  outlinksExternal: integer("outlinks_external").notNull(),
+  skipped: text("skipped"),
+}, (t) => [index("page_stats_crawl").on(t.crawlId)]);
+
+// ---- AutoPilot -------------------------------------------------------------------
+export const ACTION_STATUSES = ["discovered", "proposed", "awaiting_approval", "approved", "queued", "running", "verifying", "succeeded", "failed", "rolled_back", "cancelled", "unsupported"] as const;
+
+export const actions = pgTable("actions", {
+  id: id(),
+  workspaceId: ws(),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+  agent: text("agent").notNull(),
+  actionType: text("action_type").notNull(),
+  trigger: text("trigger").notNull(),
+  title: text("title").notNull(),
+  status: text("status", { enum: ACTION_STATUSES }).notNull(),
+  risk: text("risk", { enum: ["none", "low", "medium", "high", "critical"] }).notNull(),
+  mutates: boolean("mutates").notNull(),
+  targets: jsonb("targets").$type<string[]>().notNull(),
+  input: jsonb("input").notNull(),
+  inputEvidence: jsonb("input_evidence").$type<string[]>().notNull().default([]),
+  expectedResult: text("expected_result").notNull(),
+  verification: jsonb("verification").notNull(),
+  authorization: jsonb("authorization"),
+  budget: jsonb("budget"),
+  retryPolicy: jsonb("retry_policy").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  rollback: jsonb("rollback"),
+  result: jsonb("result"),
+  score: jsonb("score"),
+  /** Similarity key used by Growth Memory to recognise repeated attempts. */
+  memoryKey: text("memory_key").notNull(),
+  approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("actions_ws_status").on(t.workspaceId, t.status), index("actions_memory").on(t.workspaceId, t.memoryKey)]);
+
+export const actionEvents = pgTable("action_events", {
+  id: id(),
+  workspaceId: ws(),
+  actionId: uuid("action_id").notNull().references(() => actions.id, { onDelete: "cascade" }),
+  fromStatus: text("from_status"),
+  toStatus: text("to_status").notNull(),
+  message: text("message").notNull(),
+  data: jsonb("data"),
+  createdAt: createdAt(),
+}, (t) => [index("action_events_action").on(t.actionId)]);
+
+// ---- Durable job queue -------------------------------------------------------------
+export const jobs = pgTable("jobs", {
+  id: id(),
+  workspaceId: ws(),
+  type: text("type").notNull(),
+  payload: jsonb("payload").notNull(),
+  status: text("status", { enum: ["queued", "running", "succeeded", "failed", "dead", "cancelled"] }).notNull().default("queued"),
+  priority: integer("priority").notNull().default(100),
+  attempts: integer("attempts").notNull().default(0),
+  maxAttempts: integer("max_attempts").notNull().default(3),
+  runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+  lockedBy: text("locked_by"),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+  lastError: text("last_error"),
+  result: jsonb("result"),
+  createdAt: createdAt(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (t) => [index("jobs_claim").on(t.status, t.runAt, t.priority)]);
+
+// ---- Reliability ---------------------------------------------------------------
+export const healthChecks = pgTable("health_checks", {
+  id: id(),
+  component: text("component").notNull(),
+  ok: boolean("ok").notNull(),
+  latencyMs: integer("latency_ms"),
+  detail: text("detail"),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("health_component").on(t.component, t.checkedAt)]);
+
+export const incidents = pgTable("incidents", {
+  id: id(),
+  component: text("component").notNull(),
+  severity: text("severity", { enum: ["critical", "high", "medium", "low"] }).notNull(),
+  status: text("status", { enum: ["open", "mitigating", "resolved"] }).notNull().default("open"),
+  title: text("title").notNull(),
+  evidence: jsonb("evidence").notNull(),
+  recoveryActions: jsonb("recovery_actions").$type<Array<{ at: string; action: string; ok: boolean; detail?: string }>>().notNull().default([]),
+  openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+});
+
+// ---- Audit trail & notifications -------------------------------------------------
+export const auditEvents = pgTable("audit_events", {
+  id: id(),
+  workspaceId: uuid("workspace_id").references(() => workspaces.id, { onDelete: "cascade" }),
+  actorKind: text("actor_kind", { enum: ["user", "agent", "api_key", "system"] }).notNull(),
+  actorId: text("actor_id").notNull(),
+  action: text("action").notNull(),
+  target: text("target"),
+  data: jsonb("data"),
+  createdAt: createdAt(),
+}, (t) => [index("audit_ws_time").on(t.workspaceId, t.createdAt)]);
+
+export const notifications = pgTable("notifications", {
+  id: id(),
+  workspaceId: ws(),
+  kind: text("kind").notNull(),
+  severity: text("severity", { enum: ["critical", "high", "medium", "low", "info"] }).notNull(),
+  title: text("title").notNull(),
+  body: text("body"),
+  link: text("link"),
+  dedupeKey: text("dedupe_key"),
+  readAt: timestamp("read_at", { withTimezone: true }),
+  createdAt: createdAt(),
+}, (t) => [index("notifications_ws").on(t.workspaceId, t.createdAt)]);

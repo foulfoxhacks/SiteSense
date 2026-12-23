@@ -1,0 +1,29 @@
+import { NextResponse } from "next/server";
+
+const err = { $ref: "#/components/schemas/Error" };
+const resp = (desc: string) => ({ description: desc, content: { "application/json": { schema: { type: "object" } } } });
+const errs = { "401": { description: "Missing or invalid credentials", content: { "application/json": { schema: err } } }, "403": { description: "Missing scope", content: { "application/json": { schema: err } } }, "429": { description: "Rate limited (120 requests/minute per key)" } };
+const idParam = (name: string) => ({ name, in: "path", required: true, schema: { type: "string", format: "uuid" } });
+
+const spec = {
+  openapi: "3.1.0",
+  info: { title: "SiteSense API", version: "1.0.0", description: "Every endpoint is scoped to the API key's workspace. Values carry provenance; nothing is estimated unless labelled." },
+  servers: [{ url: "/api/v1" }],
+  security: [{ bearer: [] }],
+  components: {
+    securitySchemes: { bearer: { type: "http", scheme: "bearer", description: "API key created in Settings > API keys (ss_...)" } },
+    schemas: { Error: { type: "object", properties: { error: { type: "object", properties: { code: { type: "string" }, message: { type: "string" } } } } } },
+  },
+  paths: {
+    "/websites": { get: { summary: "List websites", description: "Scope: project.read", responses: { "200": resp("Websites"), ...errs } } },
+    "/websites/{id}/crawls": { post: { summary: "Request a crawl", description: "Scope: crawl.run. Subject to policies and budgets; returns the AutoPilot action and its authorization decision.", parameters: [idParam("id")], responses: { "202": resp("Action created"), "403": resp("Refused by policy or budget"), "404": resp("Not found") } } },
+    "/crawls": { get: { summary: "List crawls", description: "Scope: audit.read", parameters: [{ name: "websiteId", in: "query", schema: { type: "string", format: "uuid" } }], responses: { "200": resp("Crawls"), ...errs } } },
+    "/crawls/{id}/findings": { get: { summary: "Audit findings for a crawl", description: "Scope: audit.read", parameters: [idParam("id"), { name: "format", in: "query", schema: { enum: ["json", "csv"] } }, { name: "severity", in: "query", schema: { enum: ["critical", "high", "medium", "low", "info"] } }, { name: "state", in: "query", schema: { enum: ["new", "persisting", "resolved"] } }], responses: { "200": resp("Findings with provenance"), ...errs } } },
+    "/crawls/{id}/sitemap.xml": { get: { summary: "XML sitemap of indexable pages", parameters: [idParam("id")], responses: { "200": { description: "sitemaps.org XML" } } } },
+    "/actions/{id}": { get: { summary: "AutoPilot action with event history", description: "Scope: project.read", parameters: [idParam("id")], responses: { "200": resp("Action"), ...errs } } },
+  },
+};
+
+export function GET() {
+  return NextResponse.json(spec);
+}

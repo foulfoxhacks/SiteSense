@@ -1,0 +1,438 @@
+#!/usr/bin/env node
+/**
+ * sitesense CLI. Every command here is implemented; run `sitesense help <command>`.
+ */
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline/promises";
+import { stdin, stdout } from "node:process";
+import { randomToken, normalizeUrl, safeFetch } from "@sitesense/core";
+import { parseRobots, parseSitemap, DEFAULT_USER_AGENT } from "@sitesense/crawling";
+import * as repo from "@sitesense/database";
+import { approve, propose, runOnce, scoreFinding, TERMINAL } from "@sitesense/autopilot";
+import { toCsv } from "./csv";
+
+type Flags = Record<string, string | boolean>;
+function parseArgs(argv: string[]): { cmd: string; args: string[]; flags: Flags } {
+  const flags: Flags = {};
+  const args: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]!;
+    if (a.startsWith("--")) {
+      const [k, v] = a.slice(2).split("=", 2) as [string, string | undefined];
+      if (v !== undefined) flags[k] = v;
+      else if (argv[i + 1] && !argv[i + 1]!.startsWith("--")) flags[k] = argv[++i]!;
+      else flags[k] = true;
+    } else args.push(a);
+  }
+  return { cmd: args.shift() ?? "help", args, flags };
+}
+
+const HELP: Record<string, string> = {
+  init: "sitesense init [--non-interactive --email E --password P --name N --org O --workspace W --url URL --allow-private]\n  Creates the data directory and secret key, migrates the database, creates the first administrator and workspace, and optionally connects a website.",
+  doctor: "sitesense doctor\n  Validates Node version, secret key, database connectivity, migrations, data directory and queue health.",
+  start: "sitesense start [--dev]\n  Starts the recovery supervisor, which starts and supervises the web app (and the worker when using PostgreSQL).",
+  status: "sitesense status [--json]\n  Shows workspaces, websites, latest crawls, queue state and the recovery supervisor's last report.",
+  crawl: "sitesense crawl <url> [--max-pages N] [--max-depth N] [--delay-ms N] [--allow-private] [--workspace ID]\n  Crawls and audits a website through AutoPilot (policy check, queue, execution, verification) and prints a summary.",
+  audit: "sitesense audit [crawlId] [--severity S] [--json]\n  Prints audit findings for a crawl (default: most recent successful crawl).",
+  scout: "sitesense scout <url> [--allow-private]\n  Discovery only: fetches robots.txt and sitemaps and reports what a crawl would start from. Writes nothing.",
+  agents: "sitesense agents [list|approve <actionId>|history <actionId>]\n  Inspects AutoPilot actions and approves pending ones.",
+  reports: "sitesense reports export --type findings|pages|duplicates|page-stats [--crawl ID] [--format csv|json] [--out FILE]\n  Exports stored data for a crawl.",
+  users: "sitesense users reset-password <email> [--password P]\n  Sets a new password for a user (prompts when --password is omitted) and signs out all of that user's sessions.",
+  backup: "sitesense backup <file>\n  Writes a logical backup (gzip JSON lines, all tables, with schema version). Works for embedded and PostgreSQL databases; stop SiteSense first when using the embedded database.",
+  restore: "sitesense restore <file> [--force]\n  Restores a backup into an empty database (or replaces contents with --force). Refuses backups from a different schema version.",
+};
+
+const out = (s = "") => stdout.write(s + "\n");
+const die = (msg: string, code = 1): never => {
+  process.stderr.write(`error: ${msg}\n`);
+  process.exit(code);
+};
+
+function loadEnvFile() {
+  const f = resolve(".env");
+  if (!existsSync(f)) return;
+  for (const line of readFileSync(f, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!.replace(/^"(.*)"$/, "$1");
+  }
+}
+
+async function withDb<T>(fn: (h: repo.DbHandle) => Promise<T>): Promise<T> {
+  let h: repo.DbHandle;
+  try {
+    h = await repo.openDatabase();
+  } catch (e) {
+    return die((e as Error).message);
+  }
+  try {
+    const pending = await repo.pendingMigrations(h.db);
+    if (pending.length) die(`Database has ${pending.length} pending migration(s). Run: sitesense init`);
+    return await fn(h);
+  } finally {
+    await h.close();
+  }
+}
+
+async function defaultContext(h: repo.DbHandle, flags: Flags) {
+  const workspaces = await repo.listWorkspaces(h.db);
+  const ws = flags.workspace ? workspaces.find((w) => w.id === flags.workspace || w.slug === flags.workspace) : workspaces[0];
+  if (!ws) return die("No workspace found. Run: sitesense init");
+  const owner = await repo.firstOwner(h.db, ws.id);
+  if (!owner) return die("Workspace has no members");
+  return { ws, principal: { kind: "user" as const, id: owner.userId, role: owner.role } };
+}
+
+// ---------------------------------------------------------------------------
+
+async function cmdInit(flags: Flags) {
+  const dataDir = resolve(process.env.SITESENSE_DATA_DIR ?? ".sitesense-data");
+  mkdirSync(dataDir, { recursive: true });
+  if (!process.env.SITESENSE_SECRET_KEY) {
+    const key = randomToken(32);
+    appendFileSync(".env", `${existsSync(".env") ? "\n" : ""}SITESENSE_SECRET_KEY=${key}\n`);
+    process.env.SITESENSE_SECRET_KEY = key;
+    out("Generated SITESENSE_SECRET_KEY in .env (back it up: encrypted credentials cannot be recovered without it).");
+  }
+  const h = await repo.openDatabase().catch((e: Error) => die(e.message));
+  try {
+    const applied = await repo.migrate(h.db);
+    out(applied.length ? `Applied migrations: ${applied.join(", ")}` : "Database schema is up to date.");
+    if ((await repo.userCount(h.db)) > 0) {
+      out("An administrator already exists; skipping account creation.");
+    } else {
+      const interactive = !flags["non-interactive"] && stdin.isTTY;
+      const rl = interactive ? createInterface({ input: stdin, output: stdout }) : null;
+      const ask = async (flag: string, q: string, def?: string) => {
+        if (typeof flags[flag] === "string") return flags[flag] as string;
+        if (!rl) {
+          if (def !== undefined) return def;
+          return die(`--${flag} is required in non-interactive mode`);
+        }
+        return (await rl.question(`${q}${def ? ` [${def}]` : ""}: `)).trim() || def || "";
+      };
+      const email = await ask("email", "Administrator email");
+      const name = await ask("name", "Administrator name", "Administrator");
+      const password = await ask("password", "Password (min 10 characters)");
+      const organization = await ask("org", "Organization name", "My Organization");
+      const workspace = await ask("workspace", "Workspace name", "Main");
+      const url = await ask("url", "Website to connect (optional, blank to skip)", "");
+      rl?.close();
+      if (!/^\S+@\S+\.\S+$/.test(email)) die("Invalid email");
+      const b = await repo.bootstrap(h.db, { organization, workspace, email, name, password });
+      const project = await repo.createProject(h.db, b.workspace.id, "Default project");
+      out(`Created administrator ${email} and workspace "${workspace}" (${b.workspace.id}).`);
+      if (url) {
+        const n = normalizeUrl(url);
+        if (!n) die(`Invalid URL ${url}`);
+        await repo.createWebsite(h.db, b.workspace.id, { projectId: project.id, url: n!, allowPrivateNetwork: !!flags["allow-private"] });
+        out(`Connected website ${n}. Run: sitesense crawl ${n}`);
+      }
+    }
+  } finally {
+    await h.close();
+  }
+  out("Next: sitesense doctor, then sitesense start");
+}
+
+async function cmdDoctor() {
+  let failures = 0;
+  const check = (ok: boolean, label: string, detail = "") => {
+    if (!ok) failures++;
+    out(`${ok ? "PASS" : "FAIL"}  ${label}${detail ? ` - ${detail}` : ""}`);
+  };
+  const major = Number(process.versions.node.split(".")[0]);
+  check(major >= 22, "Node.js >= 22", process.versions.node);
+  const key = process.env.SITESENSE_SECRET_KEY ?? "";
+  check(key.length >= 32, "SITESENSE_SECRET_KEY set (>= 32 chars)", key ? `${key.length} chars` : "missing; run sitesense init");
+  const url = repo.defaultDatabaseUrl();
+  check(true, "Database URL", url.replace(/\/\/[^@]*@/, "//***@"));
+  try {
+    const h = await repo.openDatabase(url);
+    try {
+      const t0 = Date.now();
+      await repo.ping(h.db);
+      check(true, "Database reachable", `${Date.now() - t0} ms (${h.driver})`);
+      const pending = await repo.pendingMigrations(h.db);
+      check(pending.length === 0, "Migrations applied", pending.length ? `${pending.length} pending` : "up to date");
+      check((await repo.userCount(h.db)) > 0, "Administrator exists");
+      const q = await repo.queueStats(h.db);
+      check(q.expiredLeases === 0, "Job queue healthy", JSON.stringify(q.byStatus) + (q.expiredLeases ? `, ${q.expiredLeases} expired leases (worker crashed?)` : ""));
+      check((q.byStatus.dead ?? 0) === 0, "No dead-lettered jobs", `${q.byStatus.dead ?? 0} dead`);
+    } finally {
+      await h.close();
+    }
+  } catch (e) {
+    check(false, "Database reachable", (e as Error).message);
+  }
+  const dataDir = resolve(process.env.SITESENSE_DATA_DIR ?? ".sitesense-data");
+  try {
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(resolve(dataDir, ".write-test"), "ok");
+    rmSync(resolve(dataDir, ".write-test"));
+    check(true, "Data directory writable", dataDir);
+  } catch (e) {
+    check(false, "Data directory writable", (e as Error).message);
+  }
+  const rec = resolve(dataDir, "recovery", "status.json");
+  if (existsSync(rec)) {
+    const s = JSON.parse(readFileSync(rec, "utf8"));
+    const age = Date.now() - Date.parse(s.updatedAt);
+    check(age < 120_000, "Recovery supervisor reporting", `last report ${Math.round(age / 1000)}s ago`);
+  } else out("INFO  Recovery supervisor has not run yet (starts with `sitesense start`).");
+  out(failures ? `\n${failures} check(s) failed.` : "\nAll checks passed.");
+  process.exitCode = failures ? 1 : 0;
+}
+
+async function cmdStatus(flags: Flags) {
+  await withDb(async (h) => {
+    const result: Record<string, unknown> = {};
+    const wss = await repo.listWorkspaces(h.db);
+    result.workspaces = await Promise.all(wss.map(async (w) => ({ id: w.id, name: w.name, autonomy: w.autonomy, summary: await repo.workspaceSummary(h.db, w.id), latestCrawls: (await repo.listCrawls(h.db, w.id, undefined, 5)).map((c) => ({ id: c.id, url: c.startUrl, status: c.status, pages: c.pagesCrawled, at: c.createdAt })) })));
+    result.queue = await repo.queueStats(h.db);
+    const rec = resolve(process.env.SITESENSE_DATA_DIR ?? ".sitesense-data", "recovery", "status.json");
+    result.recovery = existsSync(rec) ? JSON.parse(readFileSync(rec, "utf8")) : { status: "not running" };
+    if (flags.json) return out(JSON.stringify(result, null, 2));
+    for (const w of result.workspaces as Array<{ name: string; autonomy: string; summary: Record<string, number>; latestCrawls: Array<{ id: string; url: string; status: string; pages: number }> }>) {
+      out(`Workspace ${w.name} (autonomy: ${w.autonomy})`);
+      out(`  ${Object.entries(w.summary).map(([k, v]) => `${k}=${v}`).join("  ")}`);
+      for (const c of w.latestCrawls) out(`  crawl ${c.id.slice(0, 8)}  ${c.status.padEnd(9)} ${String(c.pages).padStart(5)} pages  ${c.url}`);
+    }
+    out(`Queue: ${JSON.stringify((result.queue as { byStatus: unknown }).byStatus)}`);
+    out(`Recovery: ${JSON.stringify(result.recovery)}`);
+  });
+}
+
+async function cmdCrawl(args: string[], flags: Flags) {
+  const url = normalizeUrl(args[0] ?? "");
+  if (!url) die("Usage: sitesense crawl <url>");
+  await withDb(async (h) => {
+    const { ws, principal } = await defaultContext(h, flags);
+    let site = await repo.findWebsiteByUrl(h.db, ws.id, url!);
+    if (!site) {
+      const project = (await repo.listProjects(h.db, ws.id))[0] ?? (await repo.createProject(h.db, ws.id, "Default project"));
+      site = await repo.createWebsite(h.db, ws.id, { projectId: project.id, url: url!, allowPrivateNetwork: !!flags["allow-private"] });
+      out(`Connected new website ${url}`);
+    }
+    const patch: Record<string, unknown> = {};
+    if (flags["max-pages"]) patch.crawlMaxPages = Number(flags["max-pages"]);
+    if (flags["max-depth"]) patch.crawlMaxDepth = Number(flags["max-depth"]);
+    if (flags["delay-ms"]) patch.crawlDelayMs = Number(flags["delay-ms"]);
+    if (flags["allow-private"]) patch.allowPrivateNetwork = true;
+    if (Object.keys(patch).length) {
+      await repo.updateWebsite(h.db, ws.id, site.id, patch);
+    }
+    const action = await propose(h.db, { workspaceId: ws.id, projectId: site.projectId, operation: "crawl.website", input: { websiteId: site.id }, trigger: "cli", principal });
+    out(`Action ${action.id}: ${action.status}`);
+    if (action.status === "awaiting_approval") {
+      await approve(h.db, ws.id, action.id, principal);
+      out("Approved by CLI operator.");
+    } else if (action.status !== "queued") {
+      return die(`Not executed: ${JSON.stringify((action.authorization as { reasons?: string[] })?.reasons)}`);
+    }
+    const ac = new AbortController();
+    process.once("SIGINT", () => {
+      out("\nCancelling (progress is checkpointed)...");
+      ac.abort();
+    });
+    const workerId = `cli-${process.pid}`;
+    for (;;) {
+      const a = (await repo.getAction(h.db, ws.id, action.id))!;
+      if (TERMINAL.includes(a.status as never) || a.status === "failed") break;
+      const r = await runOnce(h.db, workerId, 60_000, ac.signal);
+      if (!r) {
+        const job = (await repo.listJobs(h.db, ws.id, 5)).find((j) => (j.payload as { actionId?: string }).actionId === action.id);
+        if (job?.status === "queued") {
+          out(`Attempt failed; retrying after backoff (${job.lastError})`);
+          await new Promise((res) => setTimeout(res, Math.max(0, job.runAt.getTime() - Date.now())));
+        } else break;
+      }
+    }
+    const a = (await repo.getAction(h.db, ws.id, action.id))!;
+    const res = a.result as { crawlId?: string; pages?: number; verification?: { detail: string } } | null;
+    out(`Result: ${a.status}${res?.verification ? ` (${res.verification.detail})` : ""}`);
+    if (res?.crawlId) {
+      const findings = await repo.listFindings(h.db, ws.id, res.crawlId);
+      const sev = { critical: 0, high: 0, medium: 0, low: 0, info: 0 } as Record<string, number>;
+      for (const f of findings.filter((x) => x.state !== "resolved")) sev[f.severity]!++;
+      out(`Crawl ${res.crawlId}: ${res.pages} pages. Findings: ${Object.entries(sev).map(([k, v]) => `${k} ${v}`).join(", ")}`);
+      const clusters = await repo.listClusters(h.db, ws.id, res.crawlId);
+      out(`Duplicate clusters: ${clusters.length}`);
+      out(`Details: sitesense audit ${res.crawlId}`);
+    }
+    if (a.status !== "succeeded") process.exitCode = 1;
+  });
+}
+
+async function latestCrawlId(h: repo.DbHandle, wsId: string, given?: string) {
+  if (given) return given;
+  const c = (await repo.listCrawls(h.db, wsId, undefined, 20)).find((x) => x.status === "succeeded");
+  return c?.id ?? die("No successful crawl yet. Run: sitesense crawl <url>");
+}
+
+async function cmdAudit(args: string[], flags: Flags) {
+  await withDb(async (h) => {
+    const { ws } = await defaultContext(h, flags);
+    const crawlId = await latestCrawlId(h, ws.id, args[0]);
+    const findings = await repo.listFindings(h.db, ws.id, crawlId, { severity: flags.severity as string | undefined });
+    if (flags.json) return out(JSON.stringify(findings, null, 2));
+    out(`Findings for crawl ${crawlId} (${findings.length}):`);
+    for (const f of findings) {
+      const s = scoreFinding(f);
+      out(`[${f.severity.toUpperCase().padEnd(8)}] ${f.state.padEnd(10)} ${s.status === "scored" ? `p${String(s.value).padStart(3)}` : "p  ?"}  ${f.title}  (${f.checkId}, ${f.affectedUrls.length} URL${f.affectedUrls.length === 1 ? "" : "s"})`);
+      if (flags.verbose) {
+        out(`    ${f.affectedUrls.slice(0, 5).join("\n    ")}`);
+        out(`    evidence: ${JSON.stringify(f.evidence).slice(0, 300)}`);
+        out(`    fix: ${f.remediation}`);
+      }
+    }
+  });
+}
+
+async function cmdScout(args: string[], flags: Flags) {
+  const url = normalizeUrl(args[0] ?? "");
+  if (!url) die("Usage: sitesense scout <url>");
+  const origin = new URL(url!).origin;
+  const opts = { allowPrivateNetwork: !!flags["allow-private"], headers: { "user-agent": DEFAULT_USER_AGENT } };
+  const r = await safeFetch(`${origin}/robots.txt`, opts).catch((e: Error) => die(e.message));
+  out(`robots.txt: HTTP ${r.response.status}`);
+  const robots = r.response.ok ? parseRobots(await r.response.text()) : null;
+  if (robots) {
+    out(`  groups: ${robots.groups.length}, sitemaps declared: ${robots.sitemaps.length}`);
+    for (const i of robots.issues) out(`  issue: ${i}`);
+  }
+  const maps = robots?.sitemaps.length ? robots.sitemaps : [`${origin}/sitemap.xml`];
+  let total = 0;
+  for (const m of maps.slice(0, 20)) {
+    try {
+      const s = await safeFetch(m, opts);
+      if (!s.response.ok) {
+        out(`sitemap ${m}: HTTP ${s.response.status}`);
+        continue;
+      }
+      const p = parseSitemap(await s.response.text());
+      total += p.kind === "urlset" ? p.entries.length : 0;
+      out(`sitemap ${m}: ${p.kind}, ${p.entries.length} entries${p.errors.length ? `, errors: ${p.errors.join("; ")}` : ""}`);
+    } catch (e) {
+      out(`sitemap ${m}: ${(e as Error).message}`);
+    }
+  }
+  out(`Discovered ${total} URLs from sitemaps. Nothing was stored.`);
+}
+
+async function cmdAgents(args: string[], flags: Flags) {
+  await withDb(async (h) => {
+    const { ws, principal } = await defaultContext(h, flags);
+    const sub = args[0] ?? "list";
+    if (sub === "approve") {
+      if (!args[1]) die("Usage: sitesense agents approve <actionId>");
+      await approve(h.db, ws.id, args[1]!, principal);
+      return out(`Approved ${args[1]}. A running worker (sitesense start) will execute it.`);
+    }
+    if (sub === "history") {
+      for (const e of await repo.actionEventsFor(h.db, ws.id, args[1] ?? die("Usage: sitesense agents history <actionId>"))) out(`${e.createdAt.toISOString()}  ${(e.fromStatus ?? "-").padEnd(17)} -> ${e.toStatus.padEnd(17)} ${e.message}`);
+      return;
+    }
+    const actions = await repo.listActions(h.db, ws.id, { limit: 30 });
+    if (flags.json) return out(JSON.stringify(actions, null, 2));
+    out(`Workspace autonomy: ${ws.autonomy}`);
+    for (const a of actions) out(`${a.id}  ${a.status.padEnd(17)} ${a.agent.padEnd(16)} ${a.actionType.padEnd(16)} ${a.trigger.padEnd(8)} ${a.updatedAt.toISOString()}`);
+    if (!actions.length) out("No actions yet.");
+  });
+}
+
+async function cmdReports(args: string[], flags: Flags) {
+  if (args[0] !== "export") die(HELP.reports!);
+  await withDb(async (h) => {
+    const { ws } = await defaultContext(h, flags);
+    const crawlId = await latestCrawlId(h, ws.id, flags.crawl as string | undefined);
+    const type = (flags.type as string) ?? "findings";
+    let rows: Array<Record<string, unknown>>;
+    if (type === "findings") rows = (await repo.listFindings(h.db, ws.id, crawlId)).map((f) => ({ severity: f.severity, state: f.state, check: f.checkId, title: f.title, urls: f.affectedUrls.join(" "), evidence: JSON.stringify(f.evidence), remediation: f.remediation, source: "sitesense.crawler", certainty: "verified" }));
+    else if (type === "pages") rows = (await repo.listPages(h.db, ws.id, crawlId, { limit: 500 })).rows as never;
+    else if (type === "duplicates") rows = (await repo.listClusters(h.db, ws.id, crawlId)).map((c) => ({ kind: c.kind, similarity: c.maxSimilarity, canonicalCandidate: c.canonicalCandidate, reason: c.canonicalReason, urls: c.urls.join(" ") }));
+    else if (type === "page-stats") rows = (await repo.listPageStats(h.db, ws.id, crawlId)) as never;
+    else return die(`Unknown report type ${type}`);
+    const body = flags.format === "json" ? JSON.stringify({ crawlId, generatedAt: new Date().toISOString(), type, rows }, null, 2) : toCsv(rows);
+    if (flags.out) {
+      writeFileSync(flags.out as string, body);
+      out(`Wrote ${rows.length} rows to ${flags.out}`);
+    } else stdout.write(body + "\n");
+  });
+}
+
+async function cmdUsers(args: string[], flags: Flags) {
+  const [sub, email] = args;
+  if (sub !== "reset-password" || !email) die("Usage: sitesense users reset-password <email> [--password P]");
+  let password = typeof flags.password === "string" ? flags.password : "";
+  if (!password) {
+    if (!stdin.isTTY) die("--password is required when not running in a terminal");
+    const rl = createInterface({ input: stdin, output: stdout });
+    password = (await rl.question("New password (min 10 characters): ")).trim();
+    rl.close();
+  }
+  if (password.length < 10) die("Password must be at least 10 characters.");
+  await withDb(async (h) => {
+    if (!(await repo.resetPassword(h.db, email!, password))) die(`No user with email ${email}`);
+    out(`Password reset for ${email}. Existing sessions were signed out.`);
+  });
+}
+
+async function cmdBackup(args: string[]) {
+  const file = args[0] ?? die("Usage: sitesense backup <file>");
+  await withDb(async (h) => {
+    const r = await repo.backupDatabase(h.db, file);
+    out(`Wrote ${r.rows} rows from ${r.tables} tables to ${file}`);
+  });
+}
+
+async function cmdRestore(args: string[], flags: Flags) {
+  const file = args[0] ?? die("Usage: sitesense restore <file> [--force]");
+  const h = await repo.openDatabase().catch((e: Error) => die(e.message));
+  try {
+    await repo.migrate(h.db);
+    const r = await repo.restoreDatabase(h.db, file, !!flags.force).catch((e: Error) => die(e.message));
+    out(`Restored ${r.rows} rows from ${file}. Run: sitesense doctor`);
+  } finally {
+    await h.close();
+  }
+}
+
+async function cmdStart(flags: Flags) {
+  const root = resolve(import.meta.dirname, "../../..");
+  const child = spawn(process.execPath, ["--import", "tsx", resolve(root, "apps/recovery/src/index.ts")], { stdio: "inherit", env: { ...process.env, SITESENSE_WEB_MODE: flags.dev ? "dev" : "start" } });
+  const stop = () => child.kill("SIGTERM");
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  await new Promise((res) => child.on("exit", res));
+}
+
+async function main() {
+  loadEnvFile();
+  const { cmd, args, flags } = parseArgs(process.argv.slice(2));
+  if (flags.help || cmd === "help") {
+    const topic = cmd === "help" ? args[0] : cmd;
+    if (topic && HELP[topic]) return out(HELP[topic]);
+    out("SiteSense by FoulFoxHacks - Observe. Discover. Adapt. Repair. Grow.\n\nUsage: sitesense <command> [options]\n");
+    for (const [k, v] of Object.entries(HELP)) out(`  ${k.padEnd(9)} ${v.split("\n")[1]?.trim()}`);
+    return out("\nRun `sitesense help <command>` for details.");
+  }
+  switch (cmd) {
+    case "init": return cmdInit(flags);
+    case "doctor": return cmdDoctor();
+    case "start": return cmdStart(flags);
+    case "status": return cmdStatus(flags);
+    case "crawl": return cmdCrawl(args, flags);
+    case "audit": return cmdAudit(args, flags);
+    case "scout": return cmdScout(args, flags);
+    case "agents": return cmdAgents(args, flags);
+    case "reports": return cmdReports(args, flags);
+    case "users": return cmdUsers(args, flags);
+    case "backup": return cmdBackup(args);
+    case "restore": return cmdRestore(args, flags);
+    default: die(`Unknown command '${cmd}'. Run: sitesense help`);
+  }
+}
+
+main().catch((e) => die((e as Error).stack ?? String(e)));

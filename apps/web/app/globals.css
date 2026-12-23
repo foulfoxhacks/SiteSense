@@ -1,0 +1,77 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Tokens. Dark is the default theme; .light overrides. Contrast verified:
+   text/surface 14.6:1, muted/surface 6.9:1, accent/canvas 7.6:1 (dark);
+   text/surface 17.1:1, muted/surface 5.9:1, accent/surface 5.2:1 (light). */
+:root, .dark {
+  --canvas: #0B1017;
+  --surface: #151D27;
+  --raised: #1B2532;
+  --border: #253344;
+  --border-strong: #34475D;
+  --text: #E8EEF4;
+  --muted: #93A4B6;
+  --accent: #19B7A5;
+  --accent-ink: #04201D;
+  --sev-critical: #F0616D;
+  --sev-high: #F59E4B;
+  --sev-medium: #E5C453;
+  --sev-low: #6FA8DC;
+  --sev-info: #8A9BAE;
+  --ok: #3CC98B;
+  color-scheme: dark;
+}
+.light {
+  --canvas: #F3F5F8;
+  --surface: #FFFFFF;
+  --raised: #F7F9FB;
+  --border: #D6DEE7;
+  --border-strong: #B9C6D3;
+  --text: #0F1A24;
+  --muted: #536477;
+  --accent: #0B7A6E;
+  --accent-ink: #FFFFFF;
+  --sev-critical: #C62B3A;
+  --sev-high: #B85E0C;
+  --sev-medium: #8A6D00;
+  --sev-low: #2A67A3;
+  --sev-info: #5B6B7C;
+  --ok: #187A4F;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-critical: var(--sev-critical);
+  --color-high: var(--sev-high);
+  --color-medium: var(--sev-medium);
+  --color-low: var(--sev-low);
+  --color-info: var(--sev-info);
+  --color-ok: var(--ok);
+  --font-sans: var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, "Cascadia Mono", monospace;
+}
+
+html { background: var(--canvas); color: var(--text); }
+body { font-feature-settings: "ss02"; -webkit-font-smoothing: antialiased; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 3px; }
+::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Tables: contained horizontal scroll so the page never overflows. */
+.table-wrap { position: relative; max-width: 100%; overflow-x: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.data { width: 100%; border-collapse: collapse; font-size: 13px; }
+.data th { text-align: left; font-weight: 500; color: var(--muted); padding: 8px 12px; border-bottom: 1px solid var(--border); white-space: nowrap; background: var(--raised); }
+.data td { padding: 7px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+.data tr:last-child td { border-bottom: 0; }
+.data tbody tr:hover td { background: color-mix(in srgb, var(--raised) 70%, transparent); }

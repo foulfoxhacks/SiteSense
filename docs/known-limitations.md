@@ -1,0 +1,37 @@
+# Known limitations and continuation point
+
+## Limitations of what is built
+
+- **No JavaScript rendering.** Pages are audited as served. Sites that build their content in the browser show up as thin or empty.
+- **Performance checks are indicators, not measurements.** The checks are document size, render-blocking tags and the fetch time of one request. No Lighthouse, Core Web Vitals or field data.
+- **PostgreSQL deployments are untested.** All tests and end-to-end runs so far used embedded PGlite, which runs the same SQL and migrations. The `postgres://` driver path, the separate worker process and multi-worker `SKIP LOCKED` behaviour have not been run against a real PostgreSQL server. Do that before relying on them.
+- **Embedded database is single-process.** With PGlite, only one SiteSense process can use the data directory, and the worker runs inside the web app. Use PostgreSQL for separate or multiple workers.
+- **Audit titles are stored at crawl time.** Wording changes to checks show up only after the next crawl or re-analysis.
+- **CSP allows inline scripts and styles** (no nonces yet).
+- **The REST API has no webhooks** and no write endpoints beyond proposing a crawl.
+- **Notifications are in-app only.**
+- **No packaging yet.** `infrastructure/docker` and `infrastructure/systemd` are empty. There is no Dockerfile, compose file or unit file.
+- **Windows long paths:** see [install.md](install.md#windows-long-paths).
+
+## Blueprint scope not built
+
+These modules from the blueprint are not implemented. No UI, API or CLI command claims they are:
+
+- KeywordBrain, CompetitorGraph, LinkPilot, ContentForge, AnswerSense and RankSense.
+- All social modules, including TrendScout and PublishPilot for 14 platforms.
+- Developer and community growth.
+- ConversionPilot, Analytics integrations (Search Console, Bing, GA) and the Digital Twin.
+- SiteSense Heal (website remediation), framework adapters, AI providers, the MCP server and the plugin SDK.
+- External notification delivery.
+
+## Continuation point
+
+The suggested order builds on what exists:
+
+1. **Packaging.** Add a Dockerfile and compose file (web + worker + PostgreSQL) and a systemd unit. Add a CI workflow running `pnpm test` and `pnpm typecheck`.
+2. **Playwright rendering.** Add an optional render mode in `packages/crawling`, behind a per-website setting and a budget. Use the same SSRF guard by routing requests through `safeFetch`.
+3. **Search Console integration.** Store credentials encrypted with `encryptSecret`, add a sync operation to the AutoPilot registry, and surface the data in Priorities with provenance `observed`.
+4. **Framework adapters and remediation.** Define typed remediation operations with `mutates: true`, rollback data and verification. They must pass the existing policy gate, where risk ≥ medium requires approval by default.
+5. **External notifications.** Add email and webhook delivery for the existing `notifications` table.
+
+For each new module: add a typed operation in `packages/autopilot/src/operations.ts` and tests under `tests/`. Then change the module's state in `apps/web/lib/capabilities.ts` and in this matrix only once it is connected and verified.

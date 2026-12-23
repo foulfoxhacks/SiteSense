@@ -1,0 +1,36 @@
+# Security model and agent policy
+
+## Accounts and sessions
+
+- Passwords are hashed with scrypt and must be at least 10 characters. Sign-in is rate-limited to 8 attempts per 15 minutes per address and email, and does the same amount of work for unknown users.
+- Session tokens are random. Only their SHA-256 hash is stored, and they expire after 7 days. Cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production.
+- Roles are owner, admin, editor and viewer. Each permission check happens on the server, per workspace.
+
+## API keys
+
+- A key is shown once. Only its hash is stored. Keys carry explicit scopes and can be revoked.
+- A key can never hold `policy.manage` or `user.manage`, whatever scopes are requested.
+- Requests are limited to 120 per minute per key.
+
+## Agents and policy
+
+- Agents act only through the typed operation registry. An unknown operation becomes `unsupported` and never runs.
+- Agents can never change policy rules, autonomy or roles.
+- Rule evaluation: the most specific matching rule wins. At equal specificity, deny beats require-approval, which beats allow. Risk above the workspace cap requires approval, and critical risk always does.
+- Budgets (pages crawled, API calls and so on) are taken atomically before work starts. A spent budget stops the action.
+- The current operations only read websites and write SiteSense's own records. No operation changes a website.
+
+## Outbound requests (SSRF)
+
+Every crawler request resolves DNS first and refuses private, loopback, link-local, CGNAT, cloud-metadata and IPv6 unique-local addresses. Every redirect hop is checked again. Crawling a private network needs an explicit per-website opt-in (`allowPrivateNetwork`), and the UI shows that setting.
+
+## Crawling etiquette
+
+robots.txt is always honoured. A robots.txt that returns 5xx is treated as disallowing everything. The crawler sends the identifying user agent `SiteSenseBot/0.1`, observes crawl-delay and per-host rate limits, and never tries to get around anti-bot controls.
+
+## Secrets and data
+
+- Integration credentials are encrypted with AES-256-GCM using `SITESENSE_SECRET_KEY`.
+- Log lines are redacted: values after names such as `token`, `password`, `secret` or `authorization`, and strings shaped like SiteSense API keys, are replaced with `[REDACTED]`.
+- CSV exports neutralise spreadsheet formula injection.
+- The web app sends a Content-Security-Policy that limits every resource to its own origin, with `frame-ancestors 'none'`, `base-uri` and `form-action` restricted, plus `nosniff` and a referrer policy. The CSP still allows inline scripts and styles, because the Next.js runtime needs them without nonces; nonce-based CSP is not done yet.

@@ -1,0 +1,32 @@
+{
+  "name": "sitesense",
+  "private": true,
+  "version": "0.1.0",
+  "description": "SiteSense by FoulFoxHacks - self-hosted autonomous growth and operations platform",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "sitesense": "tsx packages/cli/src/bin.ts",
+    "dev": "pnpm --filter @sitesense/web dev",
+    "db:generate": "drizzle-kit generate --config packages/database/drizzle.config.ts"
+  },
+  "devDependencies": {
+    "@sitesense/autopilot": "workspace:*",
+    "@sitesense/core": "workspace:*",
+    "@sitesense/crawling": "workspace:*",
+    "@sitesense/database": "workspace:*",
+    "@sitesense/duplicate-sense": "workspace:*",
+    "@sitesense/policies": "workspace:*",
+    "@sitesense/site-audit": "workspace:*",
+    "@types/node": "^26.6.12",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

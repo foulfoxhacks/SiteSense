@@ -1,0 +1,21 @@
+{
+  "name": "@sitesense/cli",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@sitesense/core": "workspace:*",
+    "@sitesense/crawling": "workspace:*",
+    "@sitesense/site-audit": "workspace:*",
+    "@sitesense/duplicate-sense": "workspace:*",
+    "@sitesense/policies": "workspace:*",
+    "@sitesense/autopilot": "workspace:*",
+    "@sitesense/database": "workspace:*",
+    "@sitesense/auth": "workspace:*"
+  }
+}

@@ -1,0 +1,7 @@
+node_modules
+.next
+.sitesense-data
+*.log
+.env
+coverage
+dist

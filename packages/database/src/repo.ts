@@ -1,0 +1,557 @@
+/**
+ * Repository layer. Every function that touches tenant data takes workspaceId
+ * and filters on it, so a caller holding one workspace's id can never read or
+ * change another's rows (covered by tests/workspace-isolation.test.ts).
+ */
+import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
+import { hashPassword, randomToken, sha256, verifyPassword } from "@sitesense/core";
+import type { BudgetKind, BudgetState, PolicyRule, Role } from "@sitesense/policies";
+import type { Db } from "./client";
+import * as t from "./schema";
+
+export type Row<T extends { $inferSelect: unknown }> = T["$inferSelect"];
+
+// ---------------------------------------------------------------------------
+// Bootstrap, users, sessions
+// ---------------------------------------------------------------------------
+
+export const DEFAULT_BUDGETS: Array<{ kind: BudgetKind; limit: number }> = [
+  { kind: "crawl_pages", limit: 5000 },
+  { kind: "ai_tokens", limit: 0 },
+  { kind: "api_calls", limit: 10000 },
+  { kind: "publish_posts", limit: 0 },
+  { kind: "experiments", limit: 2 },
+];
+
+export async function bootstrap(db: Db, input: { organization: string; workspace: string; email: string; name: string; password: string }) {
+  return db.transaction(async (tx) => {
+    const [org] = await tx.insert(t.organizations).values({ name: input.organization }).returning();
+    const [user] = await tx.insert(t.users).values({ email: input.email, name: input.name, passwordHash: hashPassword(input.password) }).returning();
+    const slug = input.workspace.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
+    const [workspace] = await tx.insert(t.workspaces).values({ organizationId: org!.id, name: input.workspace, slug: `${slug}-${randomToken(3).toLowerCase()}` }).returning();
+    await tx.insert(t.memberships).values({ workspaceId: workspace!.id, userId: user!.id, role: "owner" });
+    await tx.insert(t.resourceBudgets).values(DEFAULT_BUDGETS.map((b) => ({ workspaceId: workspace!.id, ...b })));
+    // Default: deterministic crawls and audits may run autonomously at low risk; everything else needs approval.
+    await tx.insert(t.policyRules).values([
+      { workspaceId: workspace!.id, actionType: "crawl.*", effect: "allow", maxRisk: "low", description: "Scheduled crawls of connected websites" },
+      { workspaceId: workspace!.id, actionType: "audit.*", effect: "allow", maxRisk: "low", description: "Deterministic audits and analysis" },
+    ]);
+    await tx.insert(t.auditEvents).values({ workspaceId: workspace!.id, actorKind: "system", actorId: "bootstrap", action: "workspace.create", target: workspace!.id });
+    return { organization: org!, user: user!, workspace: workspace! };
+  });
+}
+
+export async function userCount(db: Db): Promise<number> {
+  const [r] = await db.select({ n: sql<number>`count(*)::int` }).from(t.users);
+  return r?.n ?? 0;
+}
+
+export async function authenticate(db: Db, email: string, password: string) {
+  const [u] = await db.select().from(t.users).where(sql`lower(${t.users.email}) = lower(${email})`);
+  // Constant-ish work even when the user does not exist.
+  if (!u) {
+    verifyPassword(password, "scrypt$AAAAAAAAAAAAAAAAAAAAAA$" + "A".repeat(86));
+    return null;
+  }
+  if (u.disabled || !verifyPassword(password, u.passwordHash)) return null;
+  return u;
+}
+
+export async function createSession(db: Db, userId: string, ttlHours = 24 * 7) {
+  const token = randomToken();
+  await db.insert(t.sessions).values({ userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + ttlHours * 3600_000) });
+  return token;
+}
+
+export async function sessionUser(db: Db, token: string) {
+  const [r] = await db
+    .select({ user: t.users, session: t.sessions })
+    .from(t.sessions)
+    .innerJoin(t.users, eq(t.users.id, t.sessions.userId))
+    .where(and(eq(t.sessions.tokenHash, sha256(token)), sql`${t.sessions.expiresAt} > now()`, eq(t.users.disabled, false)));
+  return r?.user ?? null;
+}
+
+/** Sets a new password and ends every session of that user. Returns false when no user has that email. */
+export async function resetPassword(db: Db, email: string, password: string) {
+  const hash = hashPassword(password);
+  const [u] = await db.update(t.users).set({ passwordHash: hash }).where(sql`lower(${t.users.email}) = lower(${email})`).returning({ id: t.users.id });
+  if (!u) return false;
+  await db.delete(t.sessions).where(eq(t.sessions.userId, u.id));
+  return true;
+}
+
+export async function deleteSession(db: Db, token: string) {
+  await db.delete(t.sessions).where(eq(t.sessions.tokenHash, sha256(token)));
+}
+
+export async function membershipsOf(db: Db, userId: string) {
+  return db
+    .select({ workspace: t.workspaces, role: t.memberships.role })
+    .from(t.memberships)
+    .innerJoin(t.workspaces, eq(t.workspaces.id, t.memberships.workspaceId))
+    .where(eq(t.memberships.userId, userId))
+    .orderBy(asc(t.workspaces.name));
+}
+
+export async function roleIn(db: Db, userId: string, workspaceId: string): Promise<Role | null> {
+  const [m] = await db.select().from(t.memberships).where(and(eq(t.memberships.userId, userId), eq(t.memberships.workspaceId, workspaceId)));
+  return (m?.role as Role) ?? null;
+}
+
+export async function getWorkspace(db: Db, workspaceId: string) {
+  const [w] = await db.select().from(t.workspaces).where(eq(t.workspaces.id, workspaceId));
+  return w ?? null;
+}
+
+export async function listWorkspaces(db: Db) {
+  return db.select().from(t.workspaces).orderBy(asc(t.workspaces.createdAt));
+}
+
+// ---------------------------------------------------------------------------
+// API keys
+// ---------------------------------------------------------------------------
+
+export async function createApiKey(db: Db, workspaceId: string, name: string, scopes: string[], createdBy?: string) {
+  const secret = `ss_${randomToken(24)}`;
+  const [row] = await db.insert(t.apiKeys).values({ workspaceId, name, scopes, prefix: secret.slice(0, 10), keyHash: sha256(secret), createdBy }).returning();
+  return { key: secret, record: row! };
+}
+
+export async function verifyApiKey(db: Db, secret: string) {
+  const [k] = await db.select().from(t.apiKeys).where(and(eq(t.apiKeys.keyHash, sha256(secret)), isNull(t.apiKeys.revokedAt)));
+  if (!k) return null;
+  await db.update(t.apiKeys).set({ lastUsedAt: new Date() }).where(eq(t.apiKeys.id, k.id));
+  return k;
+}
+
+export async function listApiKeys(db: Db, workspaceId: string) {
+  return db.select({ id: t.apiKeys.id, name: t.apiKeys.name, prefix: t.apiKeys.prefix, scopes: t.apiKeys.scopes, lastUsedAt: t.apiKeys.lastUsedAt, revokedAt: t.apiKeys.revokedAt, createdAt: t.apiKeys.createdAt })
+    .from(t.apiKeys).where(eq(t.apiKeys.workspaceId, workspaceId)).orderBy(desc(t.apiKeys.createdAt));
+}
+
+export async function revokeApiKey(db: Db, workspaceId: string, id: string) {
+  await db.update(t.apiKeys).set({ revokedAt: new Date() }).where(and(eq(t.apiKeys.workspaceId, workspaceId), eq(t.apiKeys.id, id)));
+}
+
+// ---------------------------------------------------------------------------
+// Projects & websites
+// ---------------------------------------------------------------------------
+
+export async function createProject(db: Db, workspaceId: string, name: string) {
+  const [p] = await db.insert(t.projects).values({ workspaceId, name }).returning();
+  return p!;
+}
+
+export async function listProjects(db: Db, workspaceId: string) {
+  return db.select().from(t.projects).where(eq(t.projects.workspaceId, workspaceId)).orderBy(asc(t.projects.name));
+}
+
+export async function createWebsite(db: Db, workspaceId: string, input: { projectId: string; url: string; allowPrivateNetwork?: boolean; crawlMaxPages?: number; crawlMaxDepth?: number; crawlDelayMs?: number; recrawlIntervalHours?: number | null }) {
+  const [proj] = await db.select().from(t.projects).where(and(eq(t.projects.id, input.projectId), eq(t.projects.workspaceId, workspaceId)));
+  if (!proj) throw new Error("Project not found in this workspace");
+  const [w] = await db.insert(t.websites).values({ workspaceId, ...input }).returning();
+  return w!;
+}
+
+export async function listWebsites(db: Db, workspaceId: string) {
+  return db.select().from(t.websites).where(eq(t.websites.workspaceId, workspaceId)).orderBy(asc(t.websites.url));
+}
+
+export async function getWebsite(db: Db, workspaceId: string, id: string) {
+  const [w] = await db.select().from(t.websites).where(and(eq(t.websites.workspaceId, workspaceId), eq(t.websites.id, id)));
+  return w ?? null;
+}
+
+export async function findWebsiteByUrl(db: Db, workspaceId: string, url: string) {
+  const [w] = await db.select().from(t.websites).where(and(eq(t.websites.workspaceId, workspaceId), eq(t.websites.url, url)));
+  return w ?? null;
+}
+
+export async function updateWebsite(db: Db, workspaceId: string, id: string, patch: Partial<Pick<typeof t.websites.$inferInsert, "crawlMaxPages" | "crawlMaxDepth" | "crawlDelayMs" | "allowPrivateNetwork" | "recrawlIntervalHours">>) {
+  await db.update(t.websites).set(patch).where(and(eq(t.websites.workspaceId, workspaceId), eq(t.websites.id, id)));
+}
+
+export async function firstOwner(db: Db, workspaceId: string) {
+  const [m] = await db.select().from(t.memberships).where(and(eq(t.memberships.workspaceId, workspaceId), eq(t.memberships.role, "owner"))).orderBy(asc(t.memberships.createdAt)).limit(1);
+  return m ?? null;
+}
+
+export async function ping(db: Db) {
+  await db.execute(sql`select 1`);
+}
+
+// ---------------------------------------------------------------------------
+// Crawls
+// ---------------------------------------------------------------------------
+
+export async function createCrawl(db: Db, workspaceId: string, websiteId: string, startUrl: string) {
+  const [c] = await db.insert(t.crawls).values({ workspaceId, websiteId, startUrl }).returning();
+  return c!;
+}
+
+export async function updateCrawl(db: Db, workspaceId: string, id: string, patch: Partial<typeof t.crawls.$inferInsert>) {
+  await db.update(t.crawls).set(patch).where(and(eq(t.crawls.workspaceId, workspaceId), eq(t.crawls.id, id)));
+}
+
+export async function getCrawl(db: Db, workspaceId: string, id: string) {
+  const [c] = await db.select().from(t.crawls).where(and(eq(t.crawls.workspaceId, workspaceId), eq(t.crawls.id, id)));
+  return c ?? null;
+}
+
+export async function listCrawls(db: Db, workspaceId: string, websiteId?: string, limit = 50) {
+  const where = websiteId ? and(eq(t.crawls.workspaceId, workspaceId), eq(t.crawls.websiteId, websiteId)) : eq(t.crawls.workspaceId, workspaceId);
+  return db.select().from(t.crawls).where(where).orderBy(desc(t.crawls.createdAt)).limit(limit);
+}
+
+export async function previousSucceededCrawl(db: Db, workspaceId: string, websiteId: string, beforeCrawlId: string) {
+  const current = await getCrawl(db, workspaceId, beforeCrawlId);
+  if (!current) return null;
+  const [c] = await db.select().from(t.crawls)
+    .where(and(eq(t.crawls.workspaceId, workspaceId), eq(t.crawls.websiteId, websiteId), eq(t.crawls.status, "succeeded"), lt(t.crawls.createdAt, current.createdAt)))
+    .orderBy(desc(t.crawls.createdAt)).limit(1);
+  return c ?? null;
+}
+
+export async function insertPages(db: Db, rows: Array<typeof t.crawlPages.$inferInsert>) {
+  if (!rows.length) return;
+  for (let i = 0; i < rows.length; i += 200) {
+    await db.insert(t.crawlPages).values(rows.slice(i, i + 200)).onConflictDoNothing();
+  }
+}
+
+export async function insertLinks(db: Db, rows: Array<typeof t.crawlLinks.$inferInsert>) {
+  for (let i = 0; i < rows.length; i += 500) await db.insert(t.crawlLinks).values(rows.slice(i, i + 500));
+}
+
+export type PageSort = "url" | "status" | "words" | "fetchMs" | "depth";
+
+export async function listPages(db: Db, workspaceId: string, crawlId: string, opts: { q?: string; status?: "ok" | "redirect" | "error" | "blocked"; sort?: PageSort; dir?: "asc" | "desc"; limit?: number; offset?: number } = {}) {
+  const conds: SQL[] = [eq(t.crawlPages.workspaceId, workspaceId), eq(t.crawlPages.crawlId, crawlId)];
+  if (opts.q) conds.push(or(ilike(t.crawlPages.url, `%${opts.q}%`), ilike(t.crawlPages.title, `%${opts.q}%`))!);
+  if (opts.status === "ok") conds.push(sql`${t.crawlPages.status} between 200 and 299`);
+  if (opts.status === "redirect") conds.push(sql`${t.crawlPages.status} between 300 and 399`);
+  if (opts.status === "error") conds.push(sql`(${t.crawlPages.status} >= 400 or ${t.crawlPages.error} is not null)`);
+  if (opts.status === "blocked") conds.push(eq(t.crawlPages.blockedByRobots, true));
+  const col = { url: t.crawlPages.url, status: t.crawlPages.status, words: t.crawlPages.wordCount, fetchMs: t.crawlPages.fetchMs, depth: t.crawlPages.depth }[opts.sort ?? "url"];
+  const where = and(...conds);
+  const [rows, [count]] = await Promise.all([
+    db.select({ id: t.crawlPages.id, url: t.crawlPages.url, finalUrl: t.crawlPages.finalUrl, status: t.crawlPages.status, finalStatus: t.crawlPages.finalStatus, depth: t.crawlPages.depth, via: t.crawlPages.via, title: t.crawlPages.title, wordCount: t.crawlPages.wordCount, fetchMs: t.crawlPages.fetchMs, bytes: t.crawlPages.bytes, blockedByRobots: t.crawlPages.blockedByRobots, error: t.crawlPages.error, canonical: t.crawlPages.canonical, metaRobots: t.crawlPages.metaRobots })
+      .from(t.crawlPages).where(where).orderBy(opts.dir === "desc" ? desc(col) : asc(col), asc(t.crawlPages.url)).limit(Math.min(opts.limit ?? 50, 500)).offset(opts.offset ?? 0),
+    db.select({ n: sql<number>`count(*)::int` }).from(t.crawlPages).where(where),
+  ]);
+  return { rows, total: count?.n ?? 0 };
+}
+
+export async function getPage(db: Db, workspaceId: string, crawlId: string, url: string) {
+  const [p] = await db.select().from(t.crawlPages).where(and(eq(t.crawlPages.workspaceId, workspaceId), eq(t.crawlPages.crawlId, crawlId), eq(t.crawlPages.url, url)));
+  return p ?? null;
+}
+
+export async function allPageSnapshots(db: Db, workspaceId: string, crawlId: string) {
+  return db.select({ snapshot: t.crawlPages.snapshot }).from(t.crawlPages).where(and(eq(t.crawlPages.workspaceId, workspaceId), eq(t.crawlPages.crawlId, crawlId)));
+}
+
+export async function allLinks(db: Db, workspaceId: string, crawlId: string) {
+  return db.select().from(t.crawlLinks).where(and(eq(t.crawlLinks.workspaceId, workspaceId), eq(t.crawlLinks.crawlId, crawlId)));
+}
+
+export async function linksTo(db: Db, workspaceId: string, crawlId: string, url: string) {
+  return db.select().from(t.crawlLinks).where(and(eq(t.crawlLinks.workspaceId, workspaceId), eq(t.crawlLinks.crawlId, crawlId), eq(t.crawlLinks.toUrl, url))).limit(200);
+}
+
+// ---------------------------------------------------------------------------
+// Findings & duplicate analysis
+// ---------------------------------------------------------------------------
+
+export interface FindingInput {
+  checkId: string; category: string; severity: "critical" | "high" | "medium" | "low" | "info"; title: string;
+  fingerprint: string; affectedUrls: string[]; evidence: Record<string, unknown>; remediation: string;
+}
+
+/** Stores findings for a crawl, classifying each as new or persisting and recording resolved ones. */
+export async function saveFindings(db: Db, workspaceId: string, websiteId: string, crawlId: string, items: FindingInput[]) {
+  const prev = await previousSucceededCrawl(db, workspaceId, websiteId, crawlId);
+  const prevFindings = prev
+    ? await db.select().from(t.findings).where(and(eq(t.findings.workspaceId, workspaceId), eq(t.findings.crawlId, prev.id), inArray(t.findings.state, ["new", "persisting"])))
+    : [];
+  const prevFp = new Set(prevFindings.map((f) => f.fingerprint));
+  const curFp = new Set(items.map((f) => f.fingerprint));
+  const rows: Array<typeof t.findings.$inferInsert> = items.map((f) => ({ workspaceId, websiteId, crawlId, ...f, state: prevFp.has(f.fingerprint) ? "persisting" : "new" }));
+  for (const f of prevFindings) {
+    if (!curFp.has(f.fingerprint)) rows.push({ workspaceId, websiteId, crawlId, checkId: f.checkId, category: f.category, severity: f.severity, title: f.title, fingerprint: f.fingerprint, affectedUrls: f.affectedUrls, evidence: { ...(f.evidence as object), resolvedSinceCrawl: prev!.id }, remediation: f.remediation, state: "resolved" });
+  }
+  for (let i = 0; i < rows.length; i += 200) await db.insert(t.findings).values(rows.slice(i, i + 200));
+  return { total: rows.length, new: rows.filter((r) => r.state === "new").length, resolved: rows.filter((r) => r.state === "resolved").length };
+}
+
+export async function deleteFindingsForCrawl(db: Db, workspaceId: string, crawlId: string) {
+  await db.delete(t.findings).where(and(eq(t.findings.workspaceId, workspaceId), eq(t.findings.crawlId, crawlId)));
+}
+
+export async function listFindings(db: Db, workspaceId: string, crawlId: string, opts: { severity?: string; category?: string; state?: string; q?: string } = {}) {
+  const conds: SQL[] = [eq(t.findings.workspaceId, workspaceId), eq(t.findings.crawlId, crawlId)];
+  if (opts.severity) conds.push(eq(t.findings.severity, opts.severity as "high"));
+  if (opts.category) conds.push(eq(t.findings.category, opts.category));
+  if (opts.state) conds.push(eq(t.findings.state, opts.state as "new"));
+  if (opts.q) conds.push(or(ilike(t.findings.title, `%${opts.q}%`), ilike(t.findings.checkId, `%${opts.q}%`))!);
+  return db.select().from(t.findings).where(and(...conds))
+    .orderBy(sql`array_position(array['critical','high','medium','low','info'], ${t.findings.severity}::text)`, asc(t.findings.checkId));
+}
+
+export async function getFinding(db: Db, workspaceId: string, id: string) {
+  const [f] = await db.select().from(t.findings).where(and(eq(t.findings.workspaceId, workspaceId), eq(t.findings.id, id)));
+  return f ?? null;
+}
+
+export async function saveDuplicateAnalysis(db: Db, workspaceId: string, crawlId: string, clusters: Array<Omit<typeof t.duplicateClusters.$inferInsert, "workspaceId" | "crawlId">>, stats: Array<Omit<typeof t.pageStats.$inferInsert, "workspaceId" | "crawlId">>) {
+  await db.transaction(async (tx) => {
+    await tx.delete(t.duplicateClusters).where(and(eq(t.duplicateClusters.workspaceId, workspaceId), eq(t.duplicateClusters.crawlId, crawlId)));
+    await tx.delete(t.pageStats).where(and(eq(t.pageStats.workspaceId, workspaceId), eq(t.pageStats.crawlId, crawlId)));
+    if (clusters.length) await tx.insert(t.duplicateClusters).values(clusters.map((c) => ({ ...c, workspaceId, crawlId })));
+    for (let i = 0; i < stats.length; i += 200) await tx.insert(t.pageStats).values(stats.slice(i, i + 200).map((s) => ({ ...s, workspaceId, crawlId })));
+  });
+}
+
+export async function listClusters(db: Db, workspaceId: string, crawlId: string) {
+  return db.select().from(t.duplicateClusters).where(and(eq(t.duplicateClusters.workspaceId, workspaceId), eq(t.duplicateClusters.crawlId, crawlId))).orderBy(desc(t.duplicateClusters.maxSimilarity));
+}
+
+export async function listPageStats(db: Db, workspaceId: string, crawlId: string, sort: "duplicatePercent" | "pagePower" | "inlinks" = "duplicatePercent") {
+  const col = { duplicatePercent: t.pageStats.duplicatePercent, pagePower: t.pageStats.pagePower, inlinks: t.pageStats.inlinks }[sort];
+  return db.select().from(t.pageStats).where(and(eq(t.pageStats.workspaceId, workspaceId), eq(t.pageStats.crawlId, crawlId))).orderBy(desc(col), asc(t.pageStats.url));
+}
+
+// ---------------------------------------------------------------------------
+// Durable job queue (lease-based; expired leases are reclaimed => crash recovery)
+// ---------------------------------------------------------------------------
+
+export async function enqueueJob(db: Db, workspaceId: string, type: string, payload: unknown, opts: { priority?: number; maxAttempts?: number; runAt?: Date } = {}) {
+  const [j] = await db.insert(t.jobs).values({ workspaceId, type, payload, priority: opts.priority ?? 100, maxAttempts: opts.maxAttempts ?? 3, runAt: opts.runAt ?? new Date() }).returning();
+  return j!;
+}
+
+export async function claimJob(db: Db, workerId: string, leaseMs = 60_000, types?: string[]) {
+  const typeFilter = types?.length ? sql`AND type IN (${sql.join(types.map((x) => sql`${x}`), sql`, `)})` : sql``;
+  const res = await db.execute<Row<typeof t.jobs>>(sql`
+    UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_by = ${workerId},
+      locked_until = now() + (${leaseMs} || ' milliseconds')::interval
+    WHERE id = (
+      SELECT id FROM jobs
+      WHERE ((status = 'queued' AND run_at <= now()) OR (status = 'running' AND locked_until < now()))
+      ${typeFilter}
+      ORDER BY priority ASC, run_at ASC
+      FOR UPDATE SKIP LOCKED LIMIT 1)
+    RETURNING id, workspace_id AS "workspaceId", type, payload, attempts, max_attempts AS "maxAttempts"`);
+  return (res.rows[0] as unknown as { id: string; workspaceId: string; type: string; payload: unknown; attempts: number; maxAttempts: number } | undefined) ?? null;
+}
+
+export async function heartbeatJob(db: Db, id: string, workerId: string, leaseMs = 60_000) {
+  await db.execute(sql`UPDATE jobs SET locked_until = now() + (${leaseMs} || ' milliseconds')::interval WHERE id = ${id} AND locked_by = ${workerId} AND status = 'running'`);
+}
+
+export async function completeJob(db: Db, id: string, result: unknown) {
+  await db.update(t.jobs).set({ status: "succeeded", result, finishedAt: new Date(), lockedBy: null, lockedUntil: null }).where(eq(t.jobs.id, id));
+}
+
+/** Bounded retry with exponential backoff; after maxAttempts the job is dead-lettered. */
+export async function failJob(db: Db, id: string, error: string) {
+  const [j] = await db.select().from(t.jobs).where(eq(t.jobs.id, id));
+  if (!j) return;
+  const dead = j.attempts >= j.maxAttempts;
+  await db.update(t.jobs).set({
+    status: dead ? "dead" : "queued",
+    lastError: error.slice(0, 4000),
+    runAt: new Date(Date.now() + Math.min(2 ** j.attempts * 5000, 15 * 60_000)),
+    lockedBy: null, lockedUntil: null,
+    finishedAt: dead ? new Date() : null,
+  }).where(eq(t.jobs.id, id));
+  return dead ? "dead" : "retry";
+}
+
+export async function cancelJob(db: Db, workspaceId: string, id: string) {
+  await db.update(t.jobs).set({ status: "cancelled", finishedAt: new Date() }).where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.id, id), inArray(t.jobs.status, ["queued"])));
+}
+
+export async function listJobs(db: Db, workspaceId?: string, limit = 50) {
+  const q = db.select().from(t.jobs);
+  return (workspaceId ? q.where(eq(t.jobs.workspaceId, workspaceId)) : q).orderBy(desc(t.jobs.createdAt)).limit(limit);
+}
+
+export async function queueStats(db: Db) {
+  const rows = await db.select({ status: t.jobs.status, n: sql<number>`count(*)::int` }).from(t.jobs).groupBy(t.jobs.status);
+  const expired = await db.select({ n: sql<number>`count(*)::int` }).from(t.jobs).where(and(eq(t.jobs.status, "running"), sql`${t.jobs.lockedUntil} < now()`));
+  return { byStatus: Object.fromEntries(rows.map((r) => [r.status, r.n])) as Record<string, number>, expiredLeases: expired[0]?.n ?? 0 };
+}
+
+// ---------------------------------------------------------------------------
+// Policies & budgets
+// ---------------------------------------------------------------------------
+
+export async function policyRulesFor(db: Db, workspaceId: string): Promise<PolicyRule[]> {
+  const rows = await db.select().from(t.policyRules).where(eq(t.policyRules.workspaceId, workspaceId));
+  return rows.map((r) => ({
+    id: r.id,
+    effect: r.effect,
+    maxRisk: r.maxRisk ?? undefined,
+    description: r.description ?? undefined,
+    scope: { workspaceId: r.workspaceId, projectId: r.projectId ?? undefined, integration: r.integration ?? undefined, actionType: r.actionType ?? undefined, resource: r.resource ?? undefined },
+  }));
+}
+
+export async function addPolicyRule(db: Db, workspaceId: string, rule: Omit<typeof t.policyRules.$inferInsert, "workspaceId">) {
+  const [r] = await db.insert(t.policyRules).values({ ...rule, workspaceId }).returning();
+  return r!;
+}
+
+export async function deletePolicyRule(db: Db, workspaceId: string, id: string) {
+  await db.delete(t.policyRules).where(and(eq(t.policyRules.workspaceId, workspaceId), eq(t.policyRules.id, id)));
+}
+
+export async function setAutonomy(db: Db, workspaceId: string, autonomy: "observe" | "assist" | "autonomous" | "research") {
+  await db.update(t.workspaces).set({ autonomy }).where(eq(t.workspaces.id, workspaceId));
+}
+
+/** Returns budgets, rolling over any whose period has elapsed. */
+export async function budgetsFor(db: Db, workspaceId: string): Promise<Array<BudgetState & { id: string; period: string; periodStart: Date }>> {
+  await db.execute(sql`UPDATE resource_budgets SET used = 0, period_start = now()
+    WHERE workspace_id = ${workspaceId} AND ((period = 'day' AND period_start < now() - interval '1 day') OR (period = 'month' AND period_start < now() - interval '1 month'))`);
+  const rows = await db.select().from(t.resourceBudgets).where(eq(t.resourceBudgets.workspaceId, workspaceId)).orderBy(asc(t.resourceBudgets.kind));
+  return rows.map((r) => ({ id: r.id, kind: r.kind, limit: r.limit, used: r.used, period: r.period, periodStart: r.periodStart }));
+}
+
+/** Atomically consumes budget; returns false (and consumes nothing) if it would exceed the limit. */
+export async function consumeBudget(db: Db, workspaceId: string, kind: BudgetKind, amount: number): Promise<boolean> {
+  const res = await db.update(t.resourceBudgets).set({ used: sql`${t.resourceBudgets.used} + ${amount}` })
+    .where(and(eq(t.resourceBudgets.workspaceId, workspaceId), eq(t.resourceBudgets.kind, kind), sql`${t.resourceBudgets.used} + ${amount} <= ${t.resourceBudgets.limit}`))
+    .returning({ id: t.resourceBudgets.id });
+  return res.length > 0;
+}
+
+export async function setBudgetLimit(db: Db, workspaceId: string, kind: BudgetKind, limit: number) {
+  await db.update(t.resourceBudgets).set({ limit }).where(and(eq(t.resourceBudgets.workspaceId, workspaceId), eq(t.resourceBudgets.kind, kind)));
+}
+
+// ---------------------------------------------------------------------------
+// Actions (AutoPilot persistence)
+// ---------------------------------------------------------------------------
+
+export async function insertAction(db: Db, row: typeof t.actions.$inferInsert) {
+  const [a] = await db.insert(t.actions).values(row).returning();
+  await db.insert(t.actionEvents).values({ workspaceId: row.workspaceId, actionId: a!.id, toStatus: a!.status, message: "Action recorded" });
+  return a!;
+}
+
+export async function getAction(db: Db, workspaceId: string, id: string) {
+  const [a] = await db.select().from(t.actions).where(and(eq(t.actions.workspaceId, workspaceId), eq(t.actions.id, id)));
+  return a ?? null;
+}
+
+/** Compare-and-set status update: fails if another process moved the action first. */
+export async function updateActionStatus(db: Db, workspaceId: string, id: string, from: string, to: string, message: string, patch: Partial<typeof t.actions.$inferInsert> = {}, data?: unknown) {
+  const res = await db.update(t.actions).set({ ...patch, status: to as "queued", updatedAt: new Date() })
+    .where(and(eq(t.actions.workspaceId, workspaceId), eq(t.actions.id, id), eq(t.actions.status, from as "queued"))).returning({ id: t.actions.id });
+  if (!res.length) return false;
+  await db.insert(t.actionEvents).values({ workspaceId, actionId: id, fromStatus: from, toStatus: to, message, data: data ?? null });
+  return true;
+}
+
+export async function setActionResult(db: Db, workspaceId: string, id: string, result: unknown) {
+  await db.update(t.actions).set({ result, updatedAt: new Date() }).where(and(eq(t.actions.workspaceId, workspaceId), eq(t.actions.id, id)));
+}
+
+export async function listActions(db: Db, workspaceId: string, opts: { status?: string[]; limit?: number } = {}) {
+  const conds: SQL[] = [eq(t.actions.workspaceId, workspaceId)];
+  if (opts.status?.length) conds.push(inArray(t.actions.status, opts.status as Array<"queued">));
+  return db.select().from(t.actions).where(and(...conds)).orderBy(desc(t.actions.updatedAt)).limit(opts.limit ?? 100);
+}
+
+export async function actionEventsFor(db: Db, workspaceId: string, actionId: string) {
+  return db.select().from(t.actionEvents).where(and(eq(t.actionEvents.workspaceId, workspaceId), eq(t.actionEvents.actionId, actionId))).orderBy(asc(t.actionEvents.createdAt));
+}
+
+/** Growth Memory: prior outcomes of actions with the same memory key. */
+export async function actionHistory(db: Db, workspaceId: string, memoryKey: string) {
+  return db.select({ id: t.actions.id, status: t.actions.status, result: t.actions.result, updatedAt: t.actions.updatedAt })
+    .from(t.actions).where(and(eq(t.actions.workspaceId, workspaceId), eq(t.actions.memoryKey, memoryKey))).orderBy(desc(t.actions.updatedAt)).limit(20);
+}
+
+// ---------------------------------------------------------------------------
+// Reliability, audit, notifications
+// ---------------------------------------------------------------------------
+
+export async function recordHealth(db: Db, component: string, ok: boolean, latencyMs: number | null, detail?: string) {
+  await db.insert(t.healthChecks).values({ component, ok, latencyMs, detail });
+}
+
+export async function latestHealth(db: Db) {
+  const res = await db.execute<{ component: string; ok: boolean; latency_ms: number | null; detail: string | null; checked_at: string }>(sql`
+    SELECT DISTINCT ON (component) component, ok, latency_ms, detail, checked_at FROM health_checks ORDER BY component, checked_at DESC`);
+  return res.rows;
+}
+
+export async function openIncident(db: Db, component: string, severity: "critical" | "high" | "medium" | "low", title: string, evidence: unknown) {
+  const [existing] = await db.select().from(t.incidents).where(and(eq(t.incidents.component, component), inArray(t.incidents.status, ["open", "mitigating"])));
+  if (existing) return existing;
+  const [i] = await db.insert(t.incidents).values({ component, severity, title, evidence }).returning();
+  return i!;
+}
+
+export async function addRecoveryStep(db: Db, incidentId: string, step: { action: string; ok: boolean; detail?: string }) {
+  await db.execute(sql`UPDATE incidents SET status = 'mitigating', recovery_actions = recovery_actions || ${JSON.stringify([{ at: new Date().toISOString(), ...step }])}::jsonb WHERE id = ${incidentId}`);
+}
+
+export async function resolveIncidents(db: Db, component: string) {
+  await db.update(t.incidents).set({ status: "resolved", resolvedAt: new Date() }).where(and(eq(t.incidents.component, component), inArray(t.incidents.status, ["open", "mitigating"])));
+}
+
+export async function listIncidents(db: Db, limit = 50) {
+  return db.select().from(t.incidents).orderBy(desc(t.incidents.openedAt)).limit(limit);
+}
+
+export async function audit(db: Db, e: typeof t.auditEvents.$inferInsert) {
+  await db.insert(t.auditEvents).values(e);
+}
+
+export async function listAuditEvents(db: Db, workspaceId: string, limit = 100) {
+  return db.select().from(t.auditEvents).where(eq(t.auditEvents.workspaceId, workspaceId)).orderBy(desc(t.auditEvents.createdAt)).limit(limit);
+}
+
+export async function notify(db: Db, workspaceId: string, n: { kind: string; severity: "critical" | "high" | "medium" | "low" | "info"; title: string; body?: string; link?: string; dedupeKey?: string }) {
+  if (n.dedupeKey) {
+    const [dup] = await db.select({ id: t.notifications.id }).from(t.notifications)
+      .where(and(eq(t.notifications.workspaceId, workspaceId), eq(t.notifications.dedupeKey, n.dedupeKey), sql`${t.notifications.createdAt} > now() - interval '1 day'`));
+    if (dup) return null;
+  }
+  const [row] = await db.insert(t.notifications).values({ workspaceId, ...n }).returning();
+  return row!;
+}
+
+export async function listNotifications(db: Db, workspaceId: string, limit = 30) {
+  return db.select().from(t.notifications).where(eq(t.notifications.workspaceId, workspaceId)).orderBy(desc(t.notifications.createdAt)).limit(limit);
+}
+
+export async function markNotificationsRead(db: Db, workspaceId: string) {
+  await db.update(t.notifications).set({ readAt: new Date() }).where(and(eq(t.notifications.workspaceId, workspaceId), isNull(t.notifications.readAt)));
+}
+
+export async function listIntegrations(db: Db, workspaceId: string) {
+  return db.select({ id: t.integrations.id, provider: t.integrations.provider, status: t.integrations.status, capabilities: t.integrations.capabilities, lastError: t.integrations.lastError })
+    .from(t.integrations).where(eq(t.integrations.workspaceId, workspaceId));
+}
+
+/** Aggregate counts for the workspace dashboard. All values are real row counts. */
+export async function workspaceSummary(db: Db, workspaceId: string) {
+  const one = async (q: SQL) => Number((await db.execute<{ n: number }>(q)).rows[0]?.n ?? 0);
+  const [projectsN, websitesN, crawlsN, openFindings, awaiting, failedActions, runningJobs] = await Promise.all([
+    one(sql`select count(*)::int n from projects where workspace_id = ${workspaceId}`),
+    one(sql`select count(*)::int n from websites where workspace_id = ${workspaceId}`),
+    one(sql`select count(*)::int n from crawls where workspace_id = ${workspaceId}`),
+    one(sql`select count(*)::int n from findings f where f.workspace_id = ${workspaceId} and f.state <> 'resolved' and f.crawl_id in (
+      select distinct on (website_id) id from crawls where workspace_id = ${workspaceId} and status = 'succeeded' order by website_id, created_at desc)`),
+    one(sql`select count(*)::int n from actions where workspace_id = ${workspaceId} and status = 'awaiting_approval'`),
+    one(sql`select count(*)::int n from actions where workspace_id = ${workspaceId} and status = 'failed' and updated_at > now() - interval '7 days'`),
+    one(sql`select count(*)::int n from jobs where workspace_id = ${workspaceId} and status in ('queued','running')`),
+  ]);
+  return { projects: projectsN, websites: websitesN, crawls: crawlsN, openFindings, awaitingApproval: awaiting, failedActions7d: failedActions, activeJobs: runningJobs };
+}
