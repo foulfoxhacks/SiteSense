@@ -4,7 +4,7 @@ Read this first in a new session. Never rely on memory of a previous session; th
 
 ## Resume procedure
 
-1. Run `git status`, `git log --oneline -5` and `git branch`. Development happens on `dev/adp`; `master` holds the baseline.
+1. The remote is `origin` = https://github.com/foulfoxhacks/sitesense (private). Push `dev/adp` after each validated commit. Run `git status`, `git log --oneline -5` and `git branch`. Development happens on `dev/adp`; `master` holds the baseline.
 2. Read CURRENT_STATE.md, CURRENT_TASK.md, NEXT_ACTIONS.md and KNOWN_ISSUES.md.
 3. Re-establish the baseline before changing anything: `pnpm install`, `pnpm typecheck`, `pnpm test`. If anything fails, that is the first task.
 4. For database work, also run the PostgreSQL suite (TEST_HISTORY.md has the commands).
