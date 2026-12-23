@@ -11,6 +11,8 @@
  *     lost or doubled, and the other jobs are unaffected.
  *  3. Stale worker: a worker whose event loop is blocked past its lease resumes while another
  *     worker holds the reclaimed job. Its fenced write and its completion are both refused.
+ *  4. Email (cycle 30): a notification is emailed by a worker process, over STARTTLS with sign-in,
+ *     to a local SMTP sink. Only the sink on 127.0.0.1 receives mail; nothing leaves the machine.
  *
  * PostgreSQL only (PGlite is single-process).
  */
@@ -23,6 +25,9 @@ import { pathToFileURL } from "node:url";
 import { sql } from "drizzle-orm";
 import * as repo from "@sitesense/database";
 import { SCHEDULER_LEASE } from "@sitesense/autopilot";
+import { connectProvider } from "@sitesense/integrations";
+import { startSmtpSink, sinkBody, sinkHeader } from "./fixtures/smtp-sink";
+import { TEST_TLS_CERT } from "./fixtures/test-tls";
 import { removeDir } from "./fixtures/projects";
 import { freshDb, seedWorkspace, TEST_PG_URL } from "./helpers";
 
@@ -40,12 +45,13 @@ afterEach(async () => {
   }
 });
 
-function startWorker(url: string, id: string, opts: { leaseMs: number; types?: string[] }): Promise<Worker> {
+function startWorker(url: string, id: string, opts: { leaseMs: number; types?: string[]; env?: Record<string, string> }): Promise<Worker> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? "", DATABASE_URL: url, WORKER_ID: id, LEASE_MS: String(opts.leaseMs), POLL_MS: "50",
     SITESENSE_DATA_DIR: join(dataDir, id), SITESENSE_LOG_LEVEL: "info", SITESENSE_DB_POOL: "4",
   };
   if (opts.types) env.E1_TYPES = opts.types.join(",");
+  Object.assign(env, opts.env ?? {});
   for (const k of ["SYSTEMROOT", "ESBUILD_BINARY_PATH", "TEMP", "TMP"]) if (process.env[k]) env[k] = process.env[k]!;
   const tsx = pathToFileURL(join(ROOT, "node_modules/tsx/dist/loader.mjs")).href;
   const child = spawn(process.execPath, ["--import", tsx, join(ROOT, "tests/fixtures/fabric-worker.ts")], { env, cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
@@ -238,6 +244,42 @@ describe.skipIf(!TEST_PG_URL)("Execution Fabric with worker processes on Postgre
       // Neither stalled worker recorded a failure or retry for a job it no longer held.
       expect([...sFenced.output, ...sPlain.output].some((l) => l.includes("job.failed"))).toBe(false);
     } finally {
+      await h.close();
+    }
+  }, 120_000);
+
+  it("a worker process emails a notification over STARTTLS with sign-in to a local SMTP sink", async () => {
+    const KEY = "e1-email-secret-key-0123456789abcdef01";
+    const AUTH = { user: "relay-user", pass: "relay-pass-Secret1" };
+    const caFile = join(dataDir, "test-ca.pem");
+    writeFileSync(caFile, TEST_TLS_CERT);
+    const sink = await startSmtpSink({ tls: "starttls", auth: AUTH });
+    const { h, ws } = await setup();
+    try {
+      const owner = (await repo.firstOwner(h.db, ws))!;
+      const r = await connectProvider({ db: h.db, workspaceId: ws, actorId: owner.id, secretKey: KEY, tlsCa: TEST_TLS_CERT }, "smtp", {
+        host: "127.0.0.1", port: String(sink.port), security: "starttls", username: AUTH.user, password: AUTH.pass,
+        from: "alerts@example.test", recipients: "ops@example.test", events: ["notification.*"], allowPrivateNetwork: "on",
+      });
+      if (!r.ok) throw new Error(JSON.stringify(r.errors));
+      sink.reset(); // the connection check signed in but sent no message
+      // The worker trusts the sink's self-signed certificate only through NODE_EXTRA_CA_CERTS, like an
+      // operator adding a private CA; it reads the SMTP password with the same secret key.
+      await startWorker(h.url, "mailer", { leaseMs: 10_000, env: { SITESENSE_SECRET_KEY: KEY, NODE_EXTRA_CA_CERTS: caFile } });
+      await repo.notify(h.db, ws, { kind: "action", severity: "high", title: "Crawl failed: e1.example", body: "Timed out after 3 attempts." });
+      await waitFor("email delivered", async () => sink.messages.length > 0, 60_000);
+      const m = sink.messages[0]!;
+      expect(m).toMatchObject({ from: "alerts@example.test", to: ["ops@example.test"], user: AUTH.user, tls: true });
+      expect(sinkHeader(m.raw, "Subject")).toBe("[SiteSense] Crawl failed: e1.example");
+      expect(sinkBody(m.raw)).toContain("Timed out after 3 attempts.");
+      await waitFor("delivery recorded", async () => (await repo.listEmailDeliveries(h.db, ws))[0]?.d.status === "succeeded", 30_000);
+      const [d] = await repo.listEmailDeliveries(h.db, ws);
+      expect(d!.d).toMatchObject({ status: "succeeded", attempts: 1, replyCode: 250 });
+      expect(sinkHeader(m.raw, "X-SiteSense-Delivery")).toBe(d!.d.id);
+      expect(sink.commands.indexOf("STARTTLS")).toBeLessThan(sink.commands.findIndex((c) => c.startsWith("AUTH")));
+      expect(sink.messages).toHaveLength(1);
+    } finally {
+      await sink.close();
       await h.close();
     }
   }, 120_000);

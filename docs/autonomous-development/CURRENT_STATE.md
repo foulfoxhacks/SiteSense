@@ -72,6 +72,8 @@ Everything listed as `not started` in the implementation matrix: social modules 
 
 **Verified only against local mocks** (each needs a credential from the user to verify for real): Search Console, KeywordBrain and RankSense (a Google OAuth client), the Anthropic AI provider and ContentForge (an Anthropic API key), PublishPilot with Mastodon (an access token), GitHub, Discord and Telegram (a token, a webhook and a bot), WordPress adapters and remediation (a site URL and an Application Password, ideally on staging).
 
-**Not verified**: systemd units (no systemd host), the Docker image variant with rendering, Next.js remediation on a deployed site (needs a build and deploy by the user), the MCP server with a third-party AI client, remediation on a real deployed website.
+**Checked but not run**: systemd units (systemd-analyze locally and in CI; never started on a host). **Verified in CI only**: the Docker image variant with rendering.
+
+**Not verified**: real email delivery (needs the user's SMTP provider), Next.js remediation on a deployed site (needs a build and deploy by the user), the MCP server with a third-party AI client, remediation on a real deployed website.
 
 **Needs credentials or approval before it can do anything real**: everything in the mock-only list, plus Bing and GA4. Approving publishing or remediation on a real site is the user's decision.

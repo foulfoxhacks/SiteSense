@@ -45,14 +45,14 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 
 Continues from the Phase D state without rewriting working systems. Verification levels are kept apart in every record: locally tested, simulated (mock), externally verified, production verified.
 
-- **E1 Production verification** (in progress):
+- **E1 Production verification** (done locally and in CI; open: systemd units started on a host, real email, a third-party MCP client):
   1. Done (cycle 27): real PostgreSQL: upgrades from every earlier schema version with data, migration rollback, concurrent migrations (defect found and fixed), backup/restore integrity of every table, damaged-file restores.
   2. Done (cycle 28): multiple worker processes under contention against one PostgreSQL (leases, fencing, idempotency and concurrency keys; each side effect exactly once); new fenced-write primitive.
   3. Done (cycle 28): queue recovery after hard termination of a worker mid-job, and a stalled worker refused after a reclaim.
   4. Done (cycle 29): Docker image with JavaScript rendering, built and smoke-tested in CI (a script-built page rendered as the unprivileged user).
   5. Done (cycle 29): systemd units verified with `systemd-analyze verify` and `security` (locally and in CI); two defects fixed, hardening raised. Starting them on a host is still open.
-  6. MCP server driven by the official client from separate processes (stdio and HTTP).
-  7. Email against a local SMTP sink; real delivery needs the user's provider (INTEGRATION_STATUS.md).
+  6. Done (cycle 30): MCP server driven by the official client from a separate process, over HTTP to a running server and over stdio, locally and in CI.
+  7. Done (cycle 30): email from a worker process against a local SMTP sink; real delivery needs the user's provider (INTEGRATION_STATUS.md lists what).
 - **E2 Plugin isolation**: run plugins outside the server process with a capability API; a prerequisite for third-party plugins.
 - **E3 Remediation reliability and persistent previews**: site-level verification after apply; previews that survive worker restarts.
 - **E4 Integration expansion**: real authorization, capability detection, connection tests, rate-limit and retry handling, revocation for each provider; simulated services only in tests.

@@ -6,7 +6,7 @@ No third-party integration is connected. Google Search Console, Anthropic, GitHu
 |---|---|---|---|
 | PostgreSQL (self-hosted) | multi-process deployments | none | verified locally (17.12) |
 | Generic signed webhooks | notifications | none (local receiver for tests) | **verified**; first provider on the integration contract (`@sitesense/integrations`) |
-| SMTP | email notifications | an SMTP server (a local test server works) | **verified** against a local sink (STARTTLS, TLS, AUTH PLAIN/LOGIN, refusals) and in the running app; no real mail server or external recipient was used |
+| SMTP | email notifications | an SMTP server (a local test server works) | **locally tested** against a local sink (STARTTLS, TLS, AUTH PLAIN/LOGIN, refusals), in the running app, and from a separate worker process on PostgreSQL (cycle 30); **not externally verified**: no real mail server or external recipient was used. What the user must supply: see "SMTP email" below |
 | Google Search Console | keywords, rankings | Google Cloud OAuth client (`SITESENSE_GOOGLE_CLIENT_ID`/`SECRET`, `SITESENSE_PUBLIC_URL`) and a verified property; **the user has to create the client** | **implemented, verified against a local mock of Google's documented API only** (cycle 14); never run against Google |
 | Bing Webmaster Tools | search data | API key; **user approval needed** | not started |
 | Google Analytics 4 | conversion, traffic | OAuth; **user approval needed** | not started |
@@ -108,4 +108,17 @@ Research record: each integration gets a section here before implementation, cov
 
 - Library: `@modelcontextprotocol/server` 2.6.0 (runtime), `@modelcontextprotocol/client` 2.6.0 (tests only). Read from the installed package's README and type definitions: protocol versions 2025-11-25 (latest) down to 2024-11-05, stateless Streamable HTTP for 2025-era clients, `serveStdio` for stdio.
 - Verified with the SDK's own client: in-process, over HTTP through the route handler, and over stdio against the `sitesense mcp` child process. Not verified with a third-party AI application.
+- Cycle 30, locally tested and in CI: `scripts/e2e-mcp.ts` runs as its own process with the official client against a **running** `next start` server over the network (Streamable HTTP, protocol 2025-11-25) and against `sitesense mcp` started as a child, both on PostgreSQL: the nine tools and nothing that approves, applies, rolls back, publishes or deletes; read tools return only the workspace's data; no key, a wrong key and a foreign Origin are refused (401 with `www-authenticate: Bearer`); a key without `crawl.run` cannot start a crawl; revoking a key refuses the next request on an open connection; `crawl_start` creates a queued AutoPilot action; every call is audited with its transport. Still not tried: Claude Desktop, Claude Code or an IDE as the client (needs the user to add the server to their own client).
+
+## SMTP email (cycle 30)
+
+- Level: **locally tested** only. Every test talks to `tests/fixtures/smtp-sink.ts` on 127.0.0.1 (plain, STARTTLS with AUTH PLAIN/LOGIN, implicit TLS; self-signed test certificate). Cycle 30 added a run where a separate worker process (the real `runWorker`) picks up a notification from PostgreSQL and delivers it over STARTTLS with sign-in, trusting the test certificate only through `NODE_EXTRA_CA_CERTS`.
+- Never sent: no mail to a real provider or address. The program is not authorized to send real email.
+- To verify for real, the user supplies (in Settings > Email of a workspace, or for a test run):
+  1. An SMTP server they are allowed to relay through: host, port, and mode (`starttls` on 587, `tls` on 465; `none` only on a private network with "allow private network").
+  2. Credentials for it: user name and password, or an app password / SMTP API key where the provider requires one (for example when two-factor sign-in is on). They are stored encrypted with `SITESENSE_SECRET_KEY`.
+  3. A From address on a domain they control whose SPF and DKIM (and ideally DMARC) authorize that server, or delivery may be refused or filed as spam.
+  4. One recipient address they control, to receive the test message.
+  5. Their go-ahead to send that one message (the "Send test" button in Settings > Email), then a look at the received headers (`X-SiteSense-Delivery`, `Auto-Submitted`, SPF/DKIM results) to confirm.
+- Known gaps until then: provider-specific rate limits and greylisting, DSN/bounce handling (not built), and certificate chains of real providers.
 - No registration in any Claude or IDE configuration was made; users add the server to their client themselves.
