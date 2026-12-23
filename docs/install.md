@@ -72,7 +72,7 @@ This sets a new password (at least 10 characters) and signs out all of that user
 
 ## Docker
 
-> **Not yet verified.** These files were written on a machine without Docker. The CI workflow builds the image and smoke-tests the compose stack, but has not run yet. The entrypoint's `web` and `cli` modes have been run outside a container.
+> CI builds this image and smoke-tests the compose stack on every push: PostgreSQL, web and a worker come up healthy.
 
 ```sh
 cp infrastructure/docker/.env.example infrastructure/docker/.env   # set POSTGRES_PASSWORD and SITESENSE_SECRET_KEY

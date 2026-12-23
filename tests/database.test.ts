@@ -122,4 +122,29 @@ describe("backup and restore", () => {
     await src.close();
     await dst.close();
   });
+
+  it("restores the whole file even when the transaction starts slowly", async () => {
+    // Regression: lines read before the transaction began were dropped, so a slow BEGIN
+    // (seen on PostgreSQL 16 in CI) restored nothing or waited forever.
+    const { mkdtempSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { freshDb } = await import("./helpers");
+    const src = await freshDb();
+    const s = await seedWorkspace(src);
+    const file = join(mkdtempSync(join(tmpdir(), "ss-")), "b.jsonl.gz");
+    const b = await repo.backupDatabase(src.db, file);
+    const dst = await freshDb();
+    const slowBegin = new Proxy(dst.db, {
+      get(target, prop, recv) {
+        if (prop === "transaction") return async (fn: never) => { await new Promise((r) => setTimeout(r, 300)); return target.transaction(fn); };
+        return Reflect.get(target, prop, recv);
+      },
+    });
+    expect((await repo.restoreDatabase(slowBegin, file)).rows).toBe(b.rows);
+    expect(await repo.authenticate(dst.db, s.user.email, "correct horse battery")).not.toBeNull();
+    await expect(repo.restoreDatabase(dst.db, join(tmpdir(), "does-not-exist.jsonl.gz"), true)).rejects.toThrow(/ENOENT/);
+    await src.close();
+    await dst.close();
+  }, 10_000);
 });

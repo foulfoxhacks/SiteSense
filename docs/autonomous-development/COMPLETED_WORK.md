@@ -2,6 +2,19 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 4b (2026-12-23): first CI run, restore race fixed
+
+- First GitHub Actions run (private repo foulfoxhacks/sitesense):
+  - The container job passed: compose config, image build, stack up with `--wait`, health reporting PostgreSQL and a running worker.
+  - Typecheck, tests and web build passed on PostgreSQL 17.
+  - PostgreSQL 16 failed one test twice, with two different symptoms: a 30 s hang, then "Empty or invalid backup file".
+- **Bug: backup restore could lose data or hang.**
+  - Cause: `restoreDatabase` created its readline interface before awaiting the transaction's BEGIN, and readline drops lines emitted before iteration starts.
+  - When BEGIN was slow, part or all of the file was skipped. If the stream closed in that window, the loop waited forever.
+  - Fix: open the file inside the transaction, forward read errors, and always close the streams.
+- Regression test: restore through a deliberately slow BEGIN, plus a missing file must reject, not hang. It failed (hung) before the fix and passes after.
+- Verified locally: 72/72 on PGlite and PostgreSQL 17.12. CI: see TEST_HISTORY.
+
 ## Cycle 4 (2026-12-23): signed webhook notifications
 
 - Migration `0002_webhooks`: `webhooks` (secret AES-256-GCM encrypted) and `webhook_deliveries`. Both are included in backups.

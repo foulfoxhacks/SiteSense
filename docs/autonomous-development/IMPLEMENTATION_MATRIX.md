@@ -46,8 +46,8 @@ Code existing is not completion.
 | MCP server, plugin SDK | not started | |
 | Webhook notifications | implemented, verified | signed, retried, SSRF-checked, auto-disabled; 7 tests + browser check |
 | Email notifications | not started | |
-| Docker image + compose | implemented | not built or run: no Docker on the dev machine. Entrypoint `web`/`cli` modes run locally. CI job `container` will build and smoke-test it |
+| Docker image + compose | implemented, verified | CI job `container` builds the image and brings up PostgreSQL + web + worker; health reports postgres and a running worker |
 | systemd units | implemented | not run: no systemd host |
-| CI workflow | implemented | `.github/workflows/ci.yml`: typecheck, tests on PGlite + PostgreSQL 16/17, web build, image build + compose smoke test. Not yet run (no remote) |
+| CI workflow | implemented, running | GitHub Actions on foulfoxhacks/sitesense: typecheck, tests on PGlite + PostgreSQL 16/17, web build, image build + compose smoke test |
 | Linting | not started | no linter configured |
 | Production security hardening | in progress | see SECURITY_REVIEW.md |

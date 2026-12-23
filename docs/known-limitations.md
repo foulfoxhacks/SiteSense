@@ -11,7 +11,7 @@
 - **CSP allows inline scripts and styles** (no nonces yet).
 - **The REST API has no write endpoints** beyond proposing a crawl.
 - **External notifications are webhooks only.** No email, Discord or Telegram delivery.
-- **Packaging is unverified.** The Dockerfile, compose stack, systemd units and CI workflow exist but have not run yet: there was no Docker or systemd host during development.
+- **The systemd units are unverified.** They have not run on a systemd host. The Docker image and compose stack are built and smoke-tested in CI.
 - **Windows long paths:** see [install.md](install.md#windows-long-paths).
 
 ## Blueprint scope not built

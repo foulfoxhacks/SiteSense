@@ -51,28 +51,38 @@ export async function backupDatabase(db: Db, file: string): Promise<{ rows: numb
 }
 
 export async function restoreDatabase(db: Db, file: string, force = false): Promise<{ rows: number }> {
-  const lines = createInterface({ input: createReadStream(file).pipe(createGunzip()), crlfDelay: Infinity });
   let header: { format: string; migrations: string[] } | null = null;
   let rows = 0;
   await db.transaction(async (tx) => {
-    for await (const line of lines) {
-      if (!line.trim()) continue;
-      const obj = JSON.parse(line);
-      if (!header) {
-        header = obj;
-        if (header!.format !== FORMAT) throw new Error(`Unsupported backup format ${header!.format}`);
-        const current = await appliedMigrations(tx as unknown as Db);
-        if (JSON.stringify(current) !== JSON.stringify(header!.migrations)) {
-          throw new Error(`Schema mismatch: backup has migrations [${header!.migrations.join(", ")}], database has [${current.join(", ")}]`);
+    // Open the file only now: readline emits lines as soon as it is created, and lines emitted
+    // before iteration starts are dropped. Awaiting BEGIN in between lost data or hung.
+    const source = createReadStream(file);
+    const input = source.pipe(createGunzip());
+    source.on("error", (e) => input.destroy(e));
+    const lines = createInterface({ input, crlfDelay: Infinity });
+    try {
+      for await (const line of lines) {
+        if (!line.trim()) continue;
+        const obj = JSON.parse(line);
+        if (!header) {
+          header = obj;
+          if (header!.format !== FORMAT) throw new Error(`Unsupported backup format ${header!.format}`);
+          const current = await appliedMigrations(tx as unknown as Db);
+          if (JSON.stringify(current) !== JSON.stringify(header!.migrations)) {
+            throw new Error(`Schema mismatch: backup has migrations [${header!.migrations.join(", ")}], database has [${current.join(", ")}]`);
+          }
+          const [{ n } = { n: 0 }] = (await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM users`)).rows;
+          if (n > 0 && !force) throw new Error("Target database is not empty; pass --force to replace its contents");
+          if (force) await tx.execute(sql.raw(`TRUNCATE ${BACKUP_TABLES.map((t) => `"${t}"`).join(", ")} CASCADE`));
+          continue;
         }
-        const [{ n } = { n: 0 }] = (await tx.execute<{ n: number }>(sql`SELECT count(*)::int AS n FROM users`)).rows;
-        if (n > 0 && !force) throw new Error("Target database is not empty; pass --force to replace its contents");
-        if (force) await tx.execute(sql.raw(`TRUNCATE ${BACKUP_TABLES.map((t) => `"${t}"`).join(", ")} CASCADE`));
-        continue;
+        if (!(BACKUP_TABLES as readonly string[]).includes(obj.table)) throw new Error(`Unknown table ${obj.table} in backup`);
+        await tx.execute(sql`INSERT INTO ${sql.identifier(obj.table)} SELECT * FROM jsonb_populate_record(NULL::${sql.identifier(obj.table)}, ${JSON.stringify(obj.row)}::jsonb)`);
+        rows++;
       }
-      if (!(BACKUP_TABLES as readonly string[]).includes(obj.table)) throw new Error(`Unknown table ${obj.table} in backup`);
-      await tx.execute(sql`INSERT INTO ${sql.identifier(obj.table)} SELECT * FROM jsonb_populate_record(NULL::${sql.identifier(obj.table)}, ${JSON.stringify(obj.row)}::jsonb)`);
-      rows++;
+    } finally {
+      lines.close();
+      input.destroy();
     }
     if (!header) throw new Error("Empty or invalid backup file");
   });

@@ -12,4 +12,3 @@ In order. Each is sized for one development cycle.
 Approvals needed from the user (prepared, not blocking):
 - Credentials for Search Console, Bing, GA4 and the Anthropic API (see INTEGRATION_STATUS.md).
 - Whether to merge `dev/adp` into `master`.
-- **GitHub Actions billing** on the foulfoxhacks account. CI jobs are not started until it is fixed (KNOWN_ISSUES 10). After that, rerun run 51275453614 and fix whatever the container job finds.
