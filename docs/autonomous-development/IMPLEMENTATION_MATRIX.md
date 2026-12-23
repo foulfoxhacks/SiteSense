@@ -47,7 +47,8 @@ Code existing is not completion.
 | AI providers | not started | |
 | Social modules (SocialSense, TrendScout, CreatorGraph, PublishPilot, EngageSense) | not started | |
 | Developer / Community growth | not started | |
-| ConversionPilot, experiments, Digital Twin | not started | |
+| ConversionPilot (events, goals, funnels, experiments) | integration verified | `packages/conversion-pilot/test` (statistics against independently computed references, assignment independence, script in a VM: DNT/GPC/automation send nothing, no storage by default, same variant as the server), `apps/web/test/conversions.test.ts` (route handlers: CORS, origins, size, opt-out, bots, shared rate limits, identity, exposures checked by the server, budget, retention on tick, isolation); browser check with a local fixture website. No production traffic |
+| Experiments beyond A/B (ViralLab), Digital Twin | not started | |
 | Remediation / Heal for websites | not started | |
 | MCP server, plugin SDK | not started | |
 | Webhook notifications | implemented, verified | signed, retried, SSRF-checked, auto-disabled; 7 tests + browser check |

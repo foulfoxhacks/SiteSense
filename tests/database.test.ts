@@ -163,5 +163,7 @@ describe("backup and restore", () => {
     await expect(repo.restoreDatabase(dst.db, join(tmpdir(), "does-not-exist.jsonl.gz"), true)).rejects.toThrow(/ENOENT/);
     await src.close();
     await dst.close();
-  }, 10_000);
+    // Two databases are created and migrated; under the parallel PostgreSQL run that alone can take
+    // several seconds, so this uses the suite's default timeout rather than a tighter one.
+  }, 30_000);
 });

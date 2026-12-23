@@ -88,6 +88,16 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - After a successful `gsc.sync`, one notification is sent per website and week. It is deduplicated by `rank:<websiteId>:<last day>` over all time, not just notify()'s one-day window, so daily re-syncs of the same week do not repeat it. A failing check is logged and does not fail the sync, because a retry would fetch everything again.
 - The daily sync is proposed by the scheduler tick and governed by policy. The new default rule for new workspaces is added to existing ones by a data-only migration (`0009_gsc_sync_policy.sql`, hand-written; its snapshot copies 0008). The migration skips any workspace that already has a `gsc.sync` rule, so an admin's choice is kept.
 
+## TD-17: ConversionPilot privacy and statistics choices (2026-12-23)
+
+- **No IP storage at all**, rather than truncated IPs. Nothing in the reports needs a location, and a truncated address is still personal data in many readings. The address is used only as a rate-limit key, which `rate_limits` stores as a SHA-256 hash that expires.
+- **No identifier by default.** Without consent, visitor counts, rates, funnels and experiments are unavailable, and the UI says so rather than estimating them. Session or local storage ids are an explicit choice by the website owner, and the server enforces it (it drops ids for `none`).
+- **Assignment is computed, not stored** on the client: `mix32(fnv1a(key:visitor)) mod n`, in the script and on the server. The server recomputes it and refuses mismatches, so exposures cannot be forged into the wrong variant. Plain FNV-1a was rejected after a test showed its low bit is input parity.
+- **Pooled two-proportion z-test, two-sided, α = 0.05**, with a minimum of 100 visitors and 10 conversions and 10 non-conversions per variant. Below that, the result is "not enough data". No sequential correction; the risk of peeking is stated in the UI and the docs. A Bayesian or sequential method can come later; it was not added because the result must be one the user can check by hand.
+- **Simple requests**: the script sends `text/plain` with `credentials: "omit"`, so browsers send no preflight and no cookies. `OPTIONS` is answered only for origins an enabled site accepts.
+- **Retention on the scheduler tick** (one global DELETE per tick using each site's retention) rather than a separate job type: it is cheap with the `(site_id, received_at)` index and needs no new fabric job.
+- **The experiments budget** (`resource_budgets.kind = experiments`, already in the schema) is used as "running at once", not consumed per day.
+
 ## TD-16: Playwright for JavaScript rendering (2026-12-23)
 
 - The user approved the download on 2026-12-23. The dependency is `playwright-core` 1.66.1, pinned in `packages/renderer`. It has no install script, so pnpm-workspace.yaml `allowBuilds` needs no entry, and nothing downloads at `pnpm install`. The browser is Playwright's **headless shell** build (`install --only-shell chromium`). This is the smallest Chromium build that Playwright drives: Chrome Headless Shell 161.0.8219.4, a download of 145,688,335 bytes, plus ffmpeg (1,663,577) and winldd (128,684) on Windows, for 147,480,596 bytes in all. It unpacks to 343,458,965 bytes.

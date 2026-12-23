@@ -1,11 +1,16 @@
 # Next actions
 
-Phase B is complete. Candidates for the next phase (ask the user to choose):
+Phase C, in order (cycle 18, ConversionPilot, is done):
 
-1. Verify Search Console, KeywordBrain and RankSense against Google. This needs a Google Cloud OAuth client and a verified property from the user (docs/search-console.md lists the steps).
-2. Rendering for competitor crawls; a rendered-vs-served comparison audit check (content that exists only after scripts).
-3. Scheduled competitor recrawls; per-language stopwords for topics; URL Inspection and Sitemaps APIs; configurable KeywordBrain and RankSense thresholds.
-4. Build the Docker image with `SITESENSE_RENDERING=1` in CI.
+1. Cycle 19: AI provider abstraction with Anthropic first (CURRENT_TASK.md).
+2. Cycle 20: ContentForge (drafts from crawled content and findings, always human-reviewed, with provenance) and AnswerSense (deterministic answer-engine readiness checks, optional AI suggestions).
+3. Cycle 21: GitHub provider (observed repo stats), Discord and Telegram notification providers, tested against local mocks.
+4. Cycle 22: PublishPilot approval workflow, then social providers one at a time against local mocks.
+
+Later candidates:
+- Verify Search Console, KeywordBrain and RankSense against Google; this needs a Google Cloud OAuth client and a verified property from the user (docs/search-console.md).
+- Rendering for competitor crawls; scheduled competitor recrawls.
+- ConversionPilot: more than two variants, segments, sequential testing.
 
 Approvals needed from the user (prepared, not blocking):
 - A Google OAuth client, as above.

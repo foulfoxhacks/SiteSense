@@ -228,5 +228,7 @@ export async function tick(db: Db) {
     proposals.push(...await scheduleSearchConsoleSyncs(db, ws.id, inFlight, async (input) =>
       (await propose(db, { workspaceId: ws.id, operation: "gsc.sync", input, trigger: "schedule", principal: { kind: "agent", id: "observation-agent", agentType: "observation" } })).id));
   }
+  // ConversionPilot retention: delete events and exposures older than each site keeps them.
+  await repo.purgeExpiredConversionData(db);
   return proposals;
 }

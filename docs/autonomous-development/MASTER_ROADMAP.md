@@ -17,7 +17,7 @@ The order follows dependencies. A module starts only when what it stands on is t
 
 Also finished in Phase A: a shared database rate limiter, `sitesense secrets rotate`, and a nonce-based Content Security Policy.
 
-## Phase B: Core intelligence (current)
+## Phase B: Core intelligence (done)
 
 8. Done: JavaScript rendering (Playwright headless Chromium, optional per website, `render_pages` budget and per-crawl cap, every browser request through the SSRF guard, navigations/WebSockets/service workers refused, per-page caps; crawls run unrendered when Chromium is missing). Verified against local fixture sites locally and in CI (cycle 17).
 9. Done: SiteAudit expansion: schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, sitemap canonicalization, hreflang code/target/duplicate/self checks, `robots none` and scoped X-Robots-Tag handling (cycle 12).
@@ -26,13 +26,13 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 12. Done: CompetitorGraph and backlink discovery from crawlable public data only: polite competitor crawls, page inventory, topic overlap counted in pages, links to your site observed in SiteSense's own crawls with provenance and lost tracking (cycle 13).
 13. Done (verified against a mock; real Google verification needs an OAuth client): RankSense from stored Search Console positions (no SERP scraping): daily position history, week-over-week drops and gains with impression floors and full-coverage rule, one drop notification per website and week through notify/webhook/email, daily scheduled `gsc.sync` with a default policy rule and migration 0009 for existing workspaces (cycle 16).
 
-## Phase C: Growth capabilities
+## Phase C: Growth capabilities (current)
 
 14. AI provider abstraction (Anthropic first), with budgets and evidence logging.
 15. ContentForge and AnswerSense on top of it.
 16. Social providers, one at a time, each blocked on official API access; PublishPilot always requires human approval.
 17. Developer growth (GitHub API), community growth (Discord/Telegram bots).
-18. ConversionPilot (first-party event collection), experiments.
+18. Done: ConversionPilot (first-party event collection), experiments: tracking script without cookies or fingerprinting that honours DNT/GPC, collection endpoint limited by origin, size and shared rate limits with no IP stored, goals, funnels, two-variant experiments with server-checked deterministic assignment and a two-proportion test with honest "not enough data" states, retention. Verified end to end with a local fixture website (cycle 18).
 
 ## Phase D: Autonomous operations
 

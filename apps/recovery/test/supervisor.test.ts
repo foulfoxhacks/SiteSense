@@ -16,7 +16,10 @@ describe("recovery supervisor", () => {
     const dir = tmp();
     const sup = new Supervisor({ stateDir: dir, log: quiet, processes: [{ name: "crasher", command: process.execPath, args: ["-e", "process.exit(3)"] }], backoffBaseMs: 20, maxRestarts: 3, circuitCooldownMs: 60_000, probeIntervalMs: 50 });
     sup.start();
-    await sleep(1500);
+    // Wait for the circuit rather than a fixed time: spawning four Node processes can take more than
+    // a second on a loaded Windows machine (the full suite runs in parallel).
+    for (const until = Date.now() + 15_000; Date.now() < until && sup.status().processes[0]!.circuit !== "open";) await sleep(50);
+    await sleep(200); // a further restart after the circuit opened would show up here
     const s = sup.status();
     await sup.stop();
     expect(s.processes[0]!.circuit).toBe("open");

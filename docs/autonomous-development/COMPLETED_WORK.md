@@ -2,6 +2,27 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 18 (2026-12-23): ConversionPilot, first-party events and experiments (Phase C item 18)
+
+- New package `@sitesense/conversion-pilot`:
+  - pure functions: variant assignment (FNV-1a with a murmur3 finalizer), goal and funnel matching, the pooled two-proportion z-test with "not enough data" states and a 95 % interval, payload validation, bot and opt-out detection;
+  - the tracking script (`script.ts`, under 4 KB, no dependencies);
+  - `ingest.ts`: the collection handler written against standard Request/Response, tracking settings, goals, funnels, experiments, reports.
+- Migration 0011: `conversion_sites`, `conversion_events`, `conversion_goals`, `conversion_funnels`, `experiments`, `experiment_exposures` (all in backups). No IP column anywhere.
+- Routes: `POST`/`OPTIONS /api/collect` and `GET /api/collect/script.js`.
+- Retention: the scheduler tick deletes events and exposures older than each website's retention. "Delete collected data" purges one website.
+- Experiments use the existing `experiments` budget as "running at once".
+- UI: Growth → Conversions (overview, goals, funnels, experiments, install snippet, tracking settings, purge) and an experiment page with the result in plain words. Controlled forms keep input after a refused submit.
+- Bugs found by the new tests, fixed before commit:
+  - FNV-1a's lowest bit is the parity of the input bytes, so `hash % 2` gave every two-variant experiment the same split. Fixed with a murmur3 finalizer in server and script.
+  - SPA navigations re-sent the original `document.referrer`, attributing every in-page view to the first referrer. Only the first pageview carries it now.
+  - `conversionOverview` overwrote the events total with the top-events list.
+  - Starting a stopped experiment reported a budget error instead of "only a draft can be started".
+- Test infrastructure:
+  - The supervisor test waited a fixed 1.5 s for four crash/restart cycles and failed under full-suite load. It now waits for the circuit to open, with a 15 s deadline.
+  - The slow-BEGIN restore test had a 10 s limit, tighter than the suite's 30 s; under the parallel PostgreSQL run, creating and migrating two databases exceeded it. It now uses 30 s.
+- Docs: docs/conversions.md (setup, privacy, endpoint, statistics, limits), capability matrix, TD-17, S-20.
+
 ## Cycle 17 (2026-12-23): JavaScript rendering with Playwright (Phase B item 8)
 
 - New package `@sitesense/renderer`, built on `playwright-core` 1.66.1 and Chrome Headless Shell 161.0.8219.4. It was installed with Playwright's own installer (user approval of 2026-12-23).

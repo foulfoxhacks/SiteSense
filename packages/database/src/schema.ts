@@ -327,6 +327,88 @@ export const gscRows = pgTable("gsc_rows", {
   index("gsc_rows_ws_website_date").on(t.workspaceId, t.websiteId, t.date),
 ]);
 
+// ---- ConversionPilot (first-party event collection) -------------------------------
+/**
+ * Tracking settings of one website. `site_key` is public (it is in the page's script tag); it only
+ * identifies the website, it grants no access. No IP address is ever stored (see docs/conversions.md).
+ */
+export const conversionSites = pgTable("conversion_sites", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  siteKey: text("site_key").notNull().unique(),
+  enabled: boolean("enabled").notNull().default(true),
+  /** "none": no identifier on the visitor's device (default). "session": a random id in sessionStorage. "local": a random id in localStorage, renewed every 30 days. */
+  identity: text("identity", { enum: ["none", "session", "local"] }).notNull().default("none"),
+  /** Origins (scheme://host[:port]) allowed to send events. */
+  allowedOrigins: jsonb("allowed_origins").$type<string[]>().notNull(),
+  /** Events and exposures older than this are deleted. */
+  retentionDays: integer("retention_days").notNull().default(180),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("conversion_sites_website_uq").on(t.websiteId), index("conversion_sites_ws").on(t.workspaceId)]);
+
+/** One pageview or custom event, as the tracking script sent it. Path only (no query string), referrer host only, no IP. */
+export const conversionEvents = pgTable("conversion_events", {
+  id: id(),
+  workspaceId: ws(),
+  siteId: uuid("site_id").notNull().references(() => conversionSites.id, { onDelete: "cascade" }),
+  type: text("type", { enum: ["pageview", "event"] }).notNull(),
+  name: text("name"),
+  path: text("path").notNull(),
+  referrerHost: text("referrer_host"),
+  /** Random id from the visitor's browser when the site's identity mode allows one; otherwise null. */
+  visitorId: text("visitor_id"),
+  receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("conversion_events_site_time").on(t.siteId, t.receivedAt), index("conversion_events_visitor").on(t.siteId, t.visitorId)]);
+
+/** A conversion goal: a page path (exact, or a prefix ending in *) or a custom event name. */
+export const conversionGoals = pgTable("conversion_goals", {
+  id: id(),
+  workspaceId: ws(),
+  siteId: uuid("site_id").notNull().references(() => conversionSites.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  kind: text("kind", { enum: ["path", "event"] }).notNull(),
+  match: text("match").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("conversion_goals_site").on(t.workspaceId, t.siteId)]);
+
+/** An ordered funnel of 2 to 6 steps, each a path or event match like a goal. */
+export const conversionFunnels = pgTable("conversion_funnels", {
+  id: id(),
+  workspaceId: ws(),
+  siteId: uuid("site_id").notNull().references(() => conversionSites.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  steps: jsonb("steps").$type<Array<{ kind: "path" | "event"; match: string }>>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("conversion_funnels_site").on(t.workspaceId, t.siteId)]);
+
+/** A simple A/B experiment with two variants, measured against one goal. */
+export const experiments = pgTable("experiments", {
+  id: id(),
+  workspaceId: ws(),
+  siteId: uuid("site_id").notNull().references(() => conversionSites.id, { onDelete: "cascade" }),
+  /** The name the website passes to sitesense.variant(key, variants). */
+  key: text("key").notNull(),
+  name: text("name").notNull(),
+  variants: jsonb("variants").$type<string[]>().notNull(),
+  goalId: uuid("goal_id").notNull().references(() => conversionGoals.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["draft", "running", "stopped"] }).notNull().default("draft"),
+  startedAt: timestamp("started_at", { withTimezone: true }),
+  stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("experiments_site_key_uq").on(t.siteId, t.key), index("experiments_ws").on(t.workspaceId)]);
+
+/** The first time a visitor saw an experiment, with the variant SiteSense computed for them. */
+export const experimentExposures = pgTable("experiment_exposures", {
+  workspaceId: ws(),
+  experimentId: uuid("experiment_id").notNull().references(() => experiments.id, { onDelete: "cascade" }),
+  visitorId: text("visitor_id").notNull(),
+  variant: text("variant").notNull(),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.experimentId, t.visitorId] }), index("experiment_exposures_time").on(t.experimentId, t.firstSeenAt)]);
+
 // ---- Findings & analysis -----------------------------------------------------
 export const findings = pgTable("findings", {
   id: id(),

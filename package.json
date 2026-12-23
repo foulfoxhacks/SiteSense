@@ -21,6 +21,7 @@
   "devDependencies": {
     "@sitesense/autopilot": "workspace:*",
     "@sitesense/competitor-graph": "workspace:*",
+    "@sitesense/conversion-pilot": "workspace:*",
     "@sitesense/core": "workspace:*",
     "@sitesense/crawling": "workspace:*",
     "@sitesense/database": "workspace:*",
