@@ -56,7 +56,7 @@ Code existing is not completion.
 | Developer / Community growth | not started | |
 | ConversionPilot (events, goals, funnels, experiments) | integration verified | `packages/conversion-pilot/test` (statistics against independently computed references, assignment independence, script in a VM: DNT/GPC/automation send nothing, no storage by default, same variant as the server), `apps/web/test/conversions.test.ts` (route handlers: CORS, origins, size, opt-out, bots, shared rate limits, identity, exposures checked by the server, budget, retention on tick, isolation); browser check with a local fixture website. No production traffic |
 | Experiments beyond A/B (ViralLab), Digital Twin | not started | |
-| Remediation / Heal for websites | not started | |
+| Remediation with approval, verification and rollback | implemented, verified on fixture projects and a WordPress mock | `tests/remediation.test.ts`, `apps/web/test/api.test.ts`; real WordPress needs credentials |
 | MCP server, plugin SDK | not started | |
 | Webhook notifications | implemented, verified | signed, retried, SSRF-checked, auto-disabled; 7 tests + browser check |
 | Email notifications (SMTP) | implemented, verified | `tests/email.test.ts` (17 tests) against a local SMTP sink: STARTTLS, implicit TLS, AUTH PLAIN/LOGIN, no downgrade, SSRF, header injection, retries, permanent refusals, auto-disable; browser check with a test email through the embedded worker. No real mail server tested |

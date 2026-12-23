@@ -7,3 +7,5 @@ export * from "./nextjs";
 export * from "./wordpress";
 export * from "./mapping";
 export * from "./registry";
+export * from "./verify";
+export * from "./static-server";

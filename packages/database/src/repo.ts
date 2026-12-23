@@ -24,6 +24,7 @@ export const DEFAULT_BUDGETS: Array<{ kind: BudgetKind; limit: number }> = [
   { kind: "publish_posts", limit: 0 },
   { kind: "experiments", limit: 2 },
   { kind: "render_pages", limit: 1000 },
+  { kind: "remediations", limit: 0 },
 ];
 
 export async function bootstrap(db: Db, input: { organization: string; workspace: string; email: string; name: string; password: string }) {

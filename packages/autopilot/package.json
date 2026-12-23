@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@sitesense/adapters": "workspace:*",
     "@sitesense/competitor-graph": "workspace:*",
     "@sitesense/core": "workspace:*",
     "@sitesense/crawling": "workspace:*",

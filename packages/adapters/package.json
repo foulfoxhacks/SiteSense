@@ -12,6 +12,7 @@
   "dependencies": {
     "@sitesense/core": "workspace:*",
     "@sitesense/crawling": "workspace:*",
+    "@sitesense/site-audit": "workspace:*",
     "cheerio": "^1.2.0",
     "typescript": "^6.0.3"
   }

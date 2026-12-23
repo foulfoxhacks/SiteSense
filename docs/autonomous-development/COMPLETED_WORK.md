@@ -2,6 +2,17 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 24 (2026-12-23): remediation with rollback and verification (Phase D item 20)
+
+- **Migration 0016**: `site_connections` (one per website: adapter kind, folder or WordPress connection, live verification), `remediations` (ops, edits with full before/after, refusals, notes, fingerprint, decision, snapshot, verification), `remediation_approvals` (person or policy, bound to a fingerprint); all in backups. Budget kind `remediations` (0 by default, backfilled for existing workspaces).
+- **Permission `remediation.approve`** (owners and admins); never held by API keys or agents.
+- **`packages/database/src/remediation.ts`**: conditional transitions with audit rows; `approveRemediationRecord` (approval of an exact fingerprint); `claimRemediationForApply`, the gate under a row lock (plan re-hashed, approval of that fingerprint by a current owner/admin or an existing allow rule).
+- **`packages/autopilot/src/remediation.ts`**: site connections (allowed roots re-checked on every open), `proposeRemediation` (policy: deny, wait for a person, or an explicit allow rule), approve, reject, cancel (also while running), manual rollback; the `remediation.apply` job (budget, conflict check, snapshot, all-or-nothing write, read back, verification, automatic rollback, crash resume) and `remediation.rollback`; reaper settles abandoned jobs.
+- **`@sitesense/adapters`**: `verify.ts` (per-operation checks, crawler-equivalent page fetch, page audit and before/after diff with "revealed" findings) and `static-server.ts` (127.0.0.1, GET/HEAD, confined, sandbox CSP; also for previews). `planFingerprint` now hashes canonical JSON.
+- **UI**: Remediation queue (`/app/remediation`) with site connections, suggestions from the latest audit, propose form, queue and history; change page (`/app/remediation/[id]`) with line diff, approve/reject, cancel, rollback, verification, approvals and history. **API**: `GET/POST /api/v1/remediations`, `GET /api/v1/remediations/{id}` (no approve endpoint).
+- **Bugs found and fixed**: the fingerprint changed after a PostgreSQL round trip (jsonb reorders object keys), so every approval of an op with keys out of jsonb order was refused; fixed with canonical JSON. Making a noindex page indexable was treated as a regression because the audit had skipped that page before; such findings are now reported as revealed. Duplicate element ids in suggestion forms; diff listed additions before removals.
+- **Docs**: docs/remediation.md; capability matrix, TD-23, S-26, KNOWN_ISSUES 30.
+
 ## Cycle 23 (2026-12-23): framework adapters (Phase D item 19)
 
 - **New package `@sitesense/adapters`** (depends on core, crawling, cheerio and the TypeScript compiler, all already in the lockfile).

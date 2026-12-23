@@ -1,6 +1,6 @@
 # Next actions
 
-Phase D, in order: 24 remediation with rollback and verification (roadmap 20), 25 Digital Twin previews (roadmap 21), 26 MCP server and plugin SDK (roadmap 22). Cycle 23 (framework adapters) is done.
+Phase D, in order: 25 Digital Twin previews (roadmap 21), 26 MCP server and plugin SDK (roadmap 22). Cycles 23 (framework adapters) and 24 (remediation) are done.
 
 Earlier candidates, still open:
 

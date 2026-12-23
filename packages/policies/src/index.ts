@@ -63,7 +63,7 @@ export type Principal =
 export const ROLES = ["owner", "admin", "editor", "viewer"] as const;
 export type Role = (typeof ROLES)[number];
 
-export type BudgetKind = "crawl_pages" | "ai_tokens" | "ai_cost_cents" | "api_calls" | "publish_posts" | "experiments" | "render_pages";
+export type BudgetKind = "crawl_pages" | "ai_tokens" | "ai_cost_cents" | "api_calls" | "publish_posts" | "experiments" | "render_pages" | "remediations";
 
 export interface BudgetState {
   kind: BudgetKind;
@@ -172,6 +172,8 @@ export const PERMISSIONS = [
   "action.execute", "integration.manage", "policy.manage", "user.manage", "apikey.manage", "report.export",
   /** Approve a social post for publishing (PublishPilot). Owners and admins only; never API keys or agents. */
   "post.publish",
+  /** Approve, reject or roll back a change to a website (remediation). Owners and admins only; never API keys or agents. */
+  "remediation.approve",
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -189,7 +191,7 @@ export function roleHas(role: Role, perm: Permission): boolean {
 /** API key scopes are a subset of permissions; a key can never exceed its creator's role. */
 export function principalHas(p: Principal, perm: Permission): boolean {
   if (p.kind === "user") return roleHas(p.role, perm);
-  if (p.kind === "api_key") return p.scopes.includes(perm) && perm !== "policy.manage" && perm !== "user.manage" && perm !== "post.publish";
+  if (p.kind === "api_key") return p.scopes.includes(perm) && perm !== "policy.manage" && perm !== "user.manage" && perm !== "post.publish" && perm !== "remediation.approve";
   // Agents get only operational permissions, never management ones.
   return ["project.read", "audit.read", "crawl.run", "action.execute"].includes(perm);
 }

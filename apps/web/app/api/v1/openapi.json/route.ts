@@ -20,6 +20,11 @@ const spec = {
     "/crawls": { get: { summary: "List crawls", description: "Scope: audit.read", parameters: [{ name: "websiteId", in: "query", schema: { type: "string", format: "uuid" } }], responses: { "200": resp("Crawls"), ...errs } } },
     "/crawls/{id}/findings": { get: { summary: "Audit findings for a crawl", description: "Scope: audit.read", parameters: [idParam("id"), { name: "format", in: "query", schema: { enum: ["json", "csv"] } }, { name: "severity", in: "query", schema: { enum: ["critical", "high", "medium", "low", "info"] } }, { name: "state", in: "query", schema: { enum: ["new", "persisting", "resolved"] } }], responses: { "200": resp("Findings with provenance"), ...errs } } },
     "/crawls/{id}/sitemap.xml": { get: { summary: "XML sitemap of indexable pages", description: "Scope: audit.read", parameters: [idParam("id")], responses: { "200": { description: "sitemaps.org XML" }, ...errs } } },
+    "/remediations": {
+      get: { summary: "List website changes (remediations)", description: "Scope: audit.read. Snapshots are not included.", parameters: [{ name: "websiteId", in: "query", schema: { type: "string", format: "uuid" } }, { name: "status", in: "query", schema: { type: "string" } }], responses: { "200": resp("Remediations"), ...errs } },
+      post: { summary: "Propose a website change", description: "Scope: project.write. Body: { websiteId, ops: [typed operations], findings?, title? }. The change is planned and stored with its exact diff; it is applied only after an owner or admin approves it in the app (or an explicit policy rule allows it). API keys cannot approve.", responses: { "201": resp("Planned remediation"), "200": resp("An identical open remediation already exists"), ...errs } },
+    },
+    "/remediations/{id}": { get: { summary: "Website change with its diff and approvals", description: "Scope: audit.read", parameters: [idParam("id")], responses: { "200": resp("Remediation"), ...errs } } },
     "/actions/{id}": { get: { summary: "AutoPilot action with event history", description: "Scope: project.read", parameters: [idParam("id")], responses: { "200": resp("Action"), ...errs } } },
   },
 };

@@ -80,12 +80,19 @@ export class AdapterError extends Error {
 const sha = (s: string) => createHash("sha256").update(s).digest("hex");
 export const contentHash = (s: string | null) => (s === null ? "absent" : sha(s));
 
+/** JSON with object keys sorted, so a value hashes the same after a database round trip (jsonb reorders keys). */
+export function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (v && typeof v === "object") return `{${Object.keys(v).sort().filter((k) => (v as Record<string, unknown>)[k] !== undefined).map((k) => `${JSON.stringify(k)}:${canonicalJson((v as Record<string, unknown>)[k])}`).join(",")}}`;
+  return JSON.stringify(v ?? null);
+}
+
 /**
  * Fingerprint of exactly what is approved: the adapter, the site, the operations and every edit with
  * its full before and after content. Any change to any of them gives a different fingerprint.
  */
 export function planFingerprint(p: { adapter: string; site: string; ops: PatchOp[]; edits: Edit[] }) {
-  return sha(JSON.stringify(["sitesense-remediation/1", p.adapter, p.site, p.ops, p.edits.map((e) => [e.target, e.before, e.after])]));
+  return sha(canonicalJson(["sitesense-remediation/1", p.adapter, p.site, p.ops, p.edits.map((e) => [e.target, e.before, e.after])]));
 }
 
 /** Targets whose current content is not what the plan expects. */

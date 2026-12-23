@@ -151,6 +151,11 @@ describe("static HTML adapter", () => {
     expect(f(p1)).not.toBe(f(p2));
     expect(f(p1)).not.toBe(f(p1, "w2"));
     expect(f(p1)).not.toBe(f({ ...p1, edits: [{ ...p1.edits[0]!, after: p1.edits[0]!.after + " " }] }));
+    // Object key order does not matter (PostgreSQL jsonb stores keys in its own order).
+    const op = { kind: "set-image-alt", path: "/", src: "/a.png", alt: "A" } as PatchOp;
+    const reordered = JSON.parse(JSON.stringify({ alt: "A", src: "/a.png", path: "/", kind: "set-image-alt" })) as PatchOp;
+    expect(planFingerprint({ adapter: "static", site: "w", ops: [op], edits: p1.edits })).toBe(planFingerprint({ adapter: "static", site: "w", ops: [reordered], edits: p1.edits }));
+    expect(planFingerprint({ adapter: "static", site: "w", ops: [op], edits: p1.edits })).not.toBe(planFingerprint({ adapter: "static", site: "w", ops: [{ ...op, alt: "B" } as PatchOp], edits: p1.edits }));
   });
 });
 

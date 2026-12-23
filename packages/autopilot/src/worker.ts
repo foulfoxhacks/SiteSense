@@ -14,6 +14,7 @@ import { executeAction, settleAbandonedAction, tick } from "./autopilot";
 import { deliverWebhook } from "./webhooks";
 import { deliverEmail } from "./email";
 import { deliverChat } from "./chat";
+import { applyRemediationJob, rollbackRemediationJob, settleAbandonedRemediation } from "./remediation";
 
 export interface JobContext { signal: AbortSignal; heartbeat: () => Promise<void> }
 export type JobHandler = (db: Db, job: repo.ClaimedJob, ctx: JobContext) => Promise<unknown>;
@@ -40,6 +41,16 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read chat credentials");
     return deliverChat(db, job, { secretKey, signal: ctx.signal, publicUrl: process.env.SITESENSE_PUBLIC_URL || undefined });
+  },
+  [repo.REMEDIATION_APPLY_JOB]: (db, job, ctx) => {
+    const secretKey = process.env.SITESENSE_SECRET_KEY;
+    if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read site credentials");
+    return applyRemediationJob(db, job, { secretKey, signal: ctx.signal });
+  },
+  [repo.REMEDIATION_ROLLBACK_JOB]: (db, job) => {
+    const secretKey = process.env.SITESENSE_SECRET_KEY;
+    if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read site credentials");
+    return rollbackRemediationJob(db, job, { secretKey });
   },
 };
 export const JOB_TYPES = Object.keys(JOB_HANDLERS);
@@ -73,6 +84,7 @@ export type RunOnceResult =
 export async function reap(db: Db, log: Logger) {
   for (const j of await repo.reapExpiredJobs(db)) {
     log.warn("job.reaped", { jobId: j.id, type: j.type, status: j.status });
+    if (j.type === repo.REMEDIATION_APPLY_JOB || j.type === repo.REMEDIATION_ROLLBACK_JOB) await settleAbandonedRemediation(db, j.workspaceId, (j.payload as { remediationId: string }).remediationId).catch((e) => log.error("job.reap-settle-failed", { jobId: j.id, error: (e as Error).message }));
     if (j.type === "action.execute") await settleAbandonedAction(db, j.workspaceId, (j.payload as { actionId: string }).actionId, j.status).catch((e) => log.error("job.reap-settle-failed", { jobId: j.id, error: (e as Error).message }));
   }
 }

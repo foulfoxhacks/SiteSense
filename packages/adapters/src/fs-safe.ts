@@ -56,13 +56,18 @@ export class ConfinedFs {
   }
 
   async read(rel: string): Promise<string | null> {
+    const b = await this.readBytes(rel);
+    return b === null ? null : b.toString("utf8");
+  }
+
+  async readBytes(rel: string): Promise<Buffer | null> {
     const full = this.resolve(rel);
     await this.check(full);
     const st = await lstat(full).catch(() => null);
     if (!st) return null;
     if (!st.isFile()) throw new AdapterError(`${rel} is not a regular file.`, "refused");
     if (st.size > MAX_FILE_BYTES) throw new AdapterError(`${rel} is larger than ${MAX_FILE_BYTES} bytes.`, "refused");
-    return readFile(full, "utf8");
+    return readFile(full);
   }
 
   async exists(rel: string) {

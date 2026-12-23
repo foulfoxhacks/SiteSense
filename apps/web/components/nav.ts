@@ -31,6 +31,7 @@ export const NAV: NavGroup[] = [
   { label: "Automation", items: [
     { href: "/app/automation", label: "AutoPilot" },
     { href: "/app/automation/policies", label: "Policies & budgets" },
+    { href: "/app/remediation", label: "Remediation" },
   ] },
   { label: "Operations", items: [
     { href: "/app/operations", label: "Health & recovery" },

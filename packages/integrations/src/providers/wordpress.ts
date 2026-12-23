@@ -45,6 +45,7 @@ export const wordpressProvider: IntegrationProvider<WordPressConfig> = {
   description: "Lets approved remediations change SEO fields (Yoast SEO or Rank Math, when exposed over REST), image alt text and links on a WordPress site. Nothing changes without an approval. Built and tested against a local copy of the documented REST API; needs a site URL and an Application Password to connect, and has not been verified against a real site.",
   auth: "password",
   capabilities: ["site.remediate"],
+  managePath: "/app/remediation",
   configFields: [
     { key: "label", label: "Name", type: "text" },
     { key: "siteUrl", label: "Site address", type: "url", required: true, help: "For example https://example.com (https is required)." },

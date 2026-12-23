@@ -19,6 +19,8 @@ const sitemap = await import("@/app/api/v1/crawls/[id]/sitemap.xml/route");
 const actions = await import("@/app/api/v1/actions/[id]/route");
 const requestCrawl = await import("@/app/api/v1/websites/[id]/crawls/route");
 const openapi = await import("@/app/api/v1/openapi.json/route");
+const remediations = await import("@/app/api/v1/remediations/route");
+const remediation = await import("@/app/api/v1/remediations/[id]/route");
 
 const BASE = "http://sitesense.test/api/v1";
 const req = (path: string, key?: string, init: RequestInit = {}) =>
@@ -137,6 +139,9 @@ describe("OpenAPI document", () => {
     "GET /crawls/{id}/findings": (r) => findings.GET(r, params(A.crawl.id)),
     "GET /crawls/{id}/sitemap.xml": (r) => sitemap.GET(r, params(A.crawl.id)),
     "GET /actions/{id}": (r) => actions.GET(r, params(A.site.id)),
+    "GET /remediations": (r) => remediations.GET(r),
+    "POST /remediations": (r) => remediations.POST(new Request(r.url, { method: "POST", headers: r.headers, body: JSON.stringify({ websiteId: A.site.id, ops: [] }) })),
+    "GET /remediations/{id}": (r) => remediation.GET(r, params(A.site.id)),
   };
 
   it("documents exactly the routes that exist on disk", async () => {
@@ -209,6 +214,27 @@ describe("crawl requests", () => {
     expect(action.data.events.length).toBeGreaterThan(0);
     // Another workspace cannot follow it.
     expect((await actions.GET(req(`/actions/${data.actionId}`, B.key), params(data.actionId))).status).toBe(404);
+  });
+});
+
+describe("remediations", () => {
+  it("lets keys with project.write propose (refused here: the site is not connected) and never approve; reads are isolated", async () => {
+    const post = (key: string, body: unknown) => remediations.POST(req("/remediations", key, { method: "POST", body: JSON.stringify(body) }));
+    const res = await post(A.key, { websiteId: A.site.id, ops: [{ kind: "set-title", path: "/", value: "X" }] });
+    expect(res.status).toBe(400);
+    expect((await res.json()).error.message).toMatch(/not connected for changes/);
+    expect((await post(A.key, { websiteId: A.site.id, ops: [{ kind: "rm -rf", path: "/" }] })).status).toBe(400);
+    expect((await post(A.key, { websiteId: "x", ops: [] })).status).toBe(400);
+    expect((await remediations.POST(req("/remediations", A.key, { method: "POST", body: "{" }))).status).toBe(400);
+    expect((await remediations.POST(req("/remediations", A.key, { method: "POST", body: "x".repeat(300 * 1024) }))).status).toBe(413);
+    // A row of workspace A is invisible to B and is listed without its snapshot.
+    const [r] = await h.db.insert(repo.schema.remediations).values({ workspaceId: A.s.workspace.id, websiteId: A.site.id, adapter: "static", title: "t", status: "applied", ops: [], edits: [], refused: [], notes: [], fingerprint: "f", findings: [], proposedByKind: "user", proposedBy: A.s.user.id, decision: { effect: "require_approval", reasons: [] }, snapshot: [{ target: "file:index.html", content: "secret-before" }] }).returning();
+    expect((await remediation.GET(req(`/remediations/${r!.id}`, B.key), params(r!.id))).status).toBe(404);
+    const one = await (await remediation.GET(req(`/remediations/${r!.id}`, A.key), params(r!.id))).json();
+    expect(one.data).toMatchObject({ id: r!.id, approvals: [] });
+    expect(JSON.stringify(one)).not.toContain("secret-before");
+    expect((await (await remediations.GET(req("/remediations", B.key))).json()).data).toEqual([]);
+    expect((await remediations.GET(req("/remediations?status=bogus", A.key))).status).toBe(400);
   });
 });
 

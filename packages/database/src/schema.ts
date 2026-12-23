@@ -132,7 +132,7 @@ export const policyRules = pgTable("policy_rules", {
 export const resourceBudgets = pgTable("resource_budgets", {
   id: id(),
   workspaceId: ws(),
-  kind: text("kind", { enum: ["crawl_pages", "ai_tokens", "ai_cost_cents", "api_calls", "publish_posts", "experiments", "render_pages"] }).notNull(),
+  kind: text("kind", { enum: ["crawl_pages", "ai_tokens", "ai_cost_cents", "api_calls", "publish_posts", "experiments", "render_pages", "remediations"] }).notNull(),
   period: text("period", { enum: ["day", "month"] }).notNull().default("day"),
   limit: integer("limit").notNull(),
   used: integer("used").notNull().default(0),
@@ -287,6 +287,77 @@ export const socialPostApprovals = pgTable("social_post_approvals", {
   publishAt: timestamp("publish_at", { withTimezone: true }).notNull(),
   createdAt: createdAt(),
 }, (t) => [index("social_post_approvals_post").on(t.postId)]);
+
+// ---- Remediation (framework adapters) ------------------------------------------
+/**
+ * How SiteSense can change one website: an adapter kind and its settings (a local folder for static
+ * and Next.js, a WordPress connection id). One per website. `liveVerify` means the website URL serves
+ * the changed content directly, so verification re-fetches the live pages.
+ */
+export const siteConnections = pgTable("site_connections", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  config: jsonb("config").$type<Record<string, unknown>>().notNull(),
+  liveVerify: boolean("live_verify").notNull().default(false),
+  status: text("status", { enum: ["active", "disabled"] }).notNull().default("active"),
+  createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [uniqueIndex("site_connections_website_uq").on(t.websiteId), index("site_connections_ws").on(t.workspaceId)]);
+
+/**
+ * A planned change to a website: typed operations, the exact edits (before/after content) and their
+ * fingerprint. Only the apply job writes, and only with an approval whose fingerprint matches.
+ * Status: awaiting_approval → approved → applying → verifying → applied | rolled_back | failed, with
+ * denied, rejected and cancelled on the side; applied → rolling_back → rolled_back for a manual rollback.
+ */
+export const remediations = pgTable("remediations", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  connectionId: uuid("connection_id").references(() => siteConnections.id, { onDelete: "set null" }),
+  adapter: text("adapter").notNull(),
+  title: text("title").notNull(),
+  status: text("status", { enum: ["awaiting_approval", "denied", "rejected", "approved", "applying", "verifying", "applied", "rolling_back", "rolled_back", "failed", "cancelled"] }).notNull(),
+  ops: jsonb("ops").$type<unknown[]>().notNull(),
+  edits: jsonb("edits").$type<Array<{ target: string; label: string; before: string | null; after: string | null }>>().notNull(),
+  refused: jsonb("refused").$type<Array<{ op: unknown; reason: string }>>().notNull(),
+  notes: jsonb("notes").$type<string[]>().notNull(),
+  fingerprint: text("fingerprint").notNull(),
+  /** Audit finding fingerprints this remediation addresses. */
+  findings: jsonb("findings").$type<string[]>().notNull(),
+  proposedByKind: text("proposed_by_kind", { enum: ["user", "api_key", "agent"] }).notNull(),
+  proposedBy: text("proposed_by").notNull(),
+  decision: jsonb("decision").$type<Record<string, unknown>>().notNull(),
+  jobId: uuid("job_id"),
+  attempts: integer("attempts").notNull().default(0),
+  /** Content of every target read just before writing. */
+  snapshot: jsonb("snapshot").$type<Array<{ target: string; content: string | null }>>(),
+  verification: jsonb("verification").$type<Record<string, unknown>>(),
+  preview: jsonb("preview").$type<Record<string, unknown>>(),
+  error: text("error"),
+  reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+  reviewNote: text("review_note"),
+  appliedAt: timestamp("applied_at", { withTimezone: true }),
+  rolledBackAt: timestamp("rolled_back_at", { withTimezone: true }),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("remediations_ws").on(t.workspaceId, t.status, t.updatedAt), index("remediations_website").on(t.websiteId, t.fingerprint)]);
+
+/** One row per approval: a person (owner/admin) or a policy rule. Never updated; the apply job requires a matching row. */
+export const remediationApprovals = pgTable("remediation_approvals", {
+  id: id(),
+  workspaceId: ws(),
+  remediationId: uuid("remediation_id").notNull().references(() => remediations.id, { onDelete: "cascade" }),
+  kind: text("kind", { enum: ["person", "policy"] }).notNull(),
+  approvedBy: uuid("approved_by").references(() => users.id, { onDelete: "set null" }),
+  approverName: text("approver_name").notNull(),
+  role: text("role"),
+  policyRuleId: uuid("policy_rule_id"),
+  fingerprint: text("fingerprint").notNull(),
+  createdAt: createdAt(),
+}, (t) => [index("remediation_approvals_r").on(t.remediationId)]);
 
 // ---- Crawling ------------------------------------------------------------------
 export const crawls = pgTable("crawls", {

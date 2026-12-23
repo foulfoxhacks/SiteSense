@@ -216,6 +216,9 @@ importers:
       '@sitesense/crawling':
         specifier: workspace:*
         version: link:../crawling
+      '@sitesense/site-audit':
+        specifier: workspace:*
+        version: link:../site-audit
       cheerio:
         specifier: ^1.2.0
         version: 1.2.0
@@ -237,6 +240,9 @@ importers:
 
   packages/autopilot:
     dependencies:
+      '@sitesense/adapters':
+        specifier: workspace:*
+        version: link:../adapters
       '@sitesense/competitor-graph':
         specifier: workspace:*
         version: link:../competitor-graph
