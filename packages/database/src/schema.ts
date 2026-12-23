@@ -193,6 +193,76 @@ export const crawlLinks = pgTable("crawl_links", {
   targetStatus: integer("target_status"),
 }, (t) => [index("crawl_links_crawl").on(t.crawlId, t.internal)]);
 
+// ---- CompetitorGraph -------------------------------------------------------------
+/** A competitor site a workspace compares one of its websites with. Crawled politely, never changed. */
+export const competitors = pgTable("competitors", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  label: text("label").notNull().default(""),
+  allowPrivateNetwork: boolean("allow_private_network").notNull().default(false),
+  crawlMaxPages: integer("crawl_max_pages").notNull().default(100),
+  crawlMaxDepth: integer("crawl_max_depth").notNull().default(5),
+  crawlDelayMs: integer("crawl_delay_ms").notNull().default(1000),
+  createdBy: uuid("created_by"),
+  createdAt: createdAt(),
+}, (t) => [index("competitors_ws").on(t.workspaceId), uniqueIndex("competitors_site_url_uq").on(t.websiteId, t.url)]);
+
+/** One crawl of a competitor. */
+export const competitorCrawls = pgTable("competitor_crawls", {
+  id: id(),
+  workspaceId: ws(),
+  competitorId: uuid("competitor_id").notNull().references(() => competitors.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["running", "succeeded", "failed", "cancelled"] }).notNull().default("running"),
+  startUrl: text("start_url").notNull(),
+  pagesCrawled: integer("pages_crawled").notNull().default(0),
+  stoppedReason: text("stopped_reason"),
+  robotsStatus: integer("robots_status"),
+  error: text("error"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (t) => [index("competitor_crawls_comp").on(t.workspaceId, t.competitorId, t.startedAt)]);
+
+/** Page inventory of a competitor crawl: what was observed, plus the page's topic terms. */
+export const competitorPages = pgTable("competitor_pages", {
+  id: id(),
+  workspaceId: ws(),
+  crawlId: uuid("crawl_id").notNull().references(() => competitorCrawls.id, { onDelete: "cascade" }),
+  url: text("url").notNull(),
+  finalUrl: text("final_url").notNull(),
+  status: integer("status"),
+  title: text("title"),
+  h1: text("h1"),
+  wordCount: integer("word_count"),
+  blockedByRobots: boolean("blocked_by_robots").notNull().default(false),
+  error: text("error"),
+  terms: jsonb("terms").$type<string[]>().notNull().default([]),
+}, (t) => [uniqueIndex("competitor_pages_uq").on(t.crawlId, t.url), index("competitor_pages_ws").on(t.workspaceId)]);
+
+/**
+ * Links to one of the workspace's websites, observed on a page SiteSense crawled: a competitor page
+ * (source_kind "competitor") or a page of another of the workspace's websites ("website").
+ * Provenance: source, crawl and first/last time seen. lost_at is set when a later crawl fetched the
+ * source page and the link was gone.
+ */
+export const backlinks = pgTable("backlinks", {
+  id: id(),
+  workspaceId: ws(),
+  websiteId: uuid("website_id").notNull().references(() => websites.id, { onDelete: "cascade" }),
+  sourceKind: text("source_kind", { enum: ["competitor", "website"] }).notNull(),
+  /** competitors.id or websites.id, by source_kind. */
+  sourceId: uuid("source_id").notNull(),
+  sourceUrl: text("source_url").notNull(),
+  targetUrl: text("target_url").notNull(),
+  anchorText: text("anchor_text"),
+  nofollow: boolean("nofollow").notNull().default(false),
+  /** The crawl (competitor_crawls.id or crawls.id) that last observed the link. */
+  lastCrawlId: uuid("last_crawl_id").notNull(),
+  firstSeenAt: timestamp("first_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
+  lostAt: timestamp("lost_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("backlinks_uq").on(t.websiteId, t.sourceKind, t.sourceUrl, t.targetUrl), index("backlinks_ws_site").on(t.workspaceId, t.websiteId), index("backlinks_source").on(t.sourceKind, t.sourceId)]);
 // ---- Findings & analysis -----------------------------------------------------
 export const findings = pgTable("findings", {
   id: id(),

@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@sitesense/autopilot": "workspace:*",
+    "@sitesense/competitor-graph": "workspace:*",
     "@sitesense/core": "workspace:*",
     "@sitesense/crawling": "workspace:*",
     "@sitesense/database": "workspace:*",

@@ -20,6 +20,12 @@ Findings from development cycles. Severity uses the same scale as the audit (cri
 | S-14 | SMTP passwords at rest. | medium | **mitigated**: AES-256-GCM in `integrations.credential_envelope`, never in `config` or list queries (tests assert it); erased on removal. Same key-rotation gap as S-8 (known issue 9). |
 | S-9 | Replay of signed webhooks. | low | mitigated: timestamp in the signed string; `verifyWebhookSignature` rejects anything older than 5 minutes; a delivery id is included for deduplication. |
 
+| S-16 | Competitor URLs are user-supplied outbound crawl targets (SSRF, crawling abuse). | high if unchecked | **mitigated** in cycle 13: public-address check when adding and on every request (the crawler's `safeFetch`); private networks only by owner/admin opt-in, audited; robots.txt cannot be disabled; page budget capped at 2,000 and charged to the workspace budget; 1 s default delay; external link checks off. |
+
+Checks that held in cycle 13:
+- Competitor and backlink queries filter on workspace (test: another workspace cannot read, find or delete them).
+- Adding and removing competitors writes `competitor.create` / `competitor.delete` audit events.
+
 Checks that held in cycle 11:
 - Verified in the built app: a script, an inline event handler, a `javascript:` URL and a `style` attribute injected into a page were blocked; Next.js scripts carry the nonce; the nonce changes per request.
 - `'strict-dynamic'` means scripts loaded by nonce'd scripts are trusted; host allow-lists are ignored by modern browsers. Next.js only loads its own chunks.

@@ -47,11 +47,14 @@ export function normalizeUrl(input: string, base?: string, opts: NormalizeOption
   return u.toString();
 }
 
-/** Registrable-ish site comparison: same host, ignoring a leading "www.". */
+/**
+ * Registrable-ish site comparison: same host, ignoring a leading "www." and the scheme, and the
+ * same explicit port (http://x and https://x match; x:8080 and x:8081 are different sites).
+ */
 export function sameSite(a: string, b: string): boolean {
   try {
-    const strip = (h: string) => h.toLowerCase().replace(/^www\./, "");
-    return strip(new URL(a).hostname) === strip(new URL(b).hostname);
+    const key = (s: string) => { const u = new URL(s); return `${u.hostname.toLowerCase().replace(/^www\./, "")}:${u.port}`; };
+    return key(a) === key(b);
   } catch {
     return false;
   }

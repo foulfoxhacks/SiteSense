@@ -56,3 +56,11 @@ Limits must hold across web replicas, and SiteSense has no Redis. A `rate_limits
 ## TD-11: Nonce CSP with 'strict-dynamic'; styles without 'unsafe-inline' (2026-12-23)
 
 Next.js 16 applies a nonce to its scripts when the request carries a CSP header with one, so `proxy.ts` sets the policy on the request and response. `'strict-dynamic'` lets the nonce'd loader start its chunks without listing them. Styles also dropped `'unsafe-inline'`: the app has no `<style>` tags (Tailwind and next/font emit CSS files) and its single inline `style` attribute, a progress bar on the duplicates page, became an SVG whose rect width is an attribute. Development keeps `'unsafe-eval'` and inline styles because React's dev tooling needs them. Static headers in `next.config.ts` no longer send a CSP for pages (two CSP headers would both apply); API routes and `/_next` assets get `default-src 'none'`.
+
+## TD-12: CompetitorGraph from observed crawl data only (2026-12-23)
+
+- Competitor crawls reuse the crawler and the AutoPilot operation path (`crawl.competitor`), so robots.txt, budgets, SSRF checks, the policy gate, concurrency keys and retries apply unchanged. Defaults are slower than for own sites (1 s, two at a time) and external link checks are off, so a competitor crawl never sends requests to the user's site or third parties.
+- Competitor pages are stored as a summary (status, title, h1, words, topic terms), not full snapshots: enough for the inventory and topics, and much smaller.
+- Topics are words and repeated phrases with heading weight, compared as page counts. No TF-IDF "scores" are shown, because a number without a unit invites reading it as search demand.
+- Backlinks are only links SiteSense observed. Each row records the source (competitor or own website), the crawl that last saw it, first and last seen; it is marked lost only when its source page was fetched again without it. The unique key includes the source kind, so one link seen from both kinds of source keeps both records.
+- `sameSite()` now compares the explicit port: different ports are different origins, and treating them as one made one fixture site crawl another.

@@ -1,14 +1,10 @@
 # Current task
 
-Cycle 13: **CompetitorGraph and backlink discovery from crawlable public data only** (Phase B item 12).
+Cycle 14: **Search Console integration** (Phase B item 10), built and verified against a local mock of Google's OAuth and Search Console APIs. The user has not provided a Google OAuth client, so it cannot be connected for real.
 
 Acceptance criteria:
-- Users add competitor sites for one of their websites (owners, admins and editors; private-network competitors only by owners/admins).
-- A typed operation `competitor.crawl` crawls a competitor with the existing crawler: robots.txt, page budget (default 100), slower politeness delay (default 1 s), SSRF checks, through the policy gate and the Execution Fabric, with one crawl per competitor at a time.
-- Stored per competitor crawl: page inventory (URL, status, title, h1, words) and topic terms per page.
-- Topic overlap between the user's latest crawl and the competitor: shared topics, competitor-only topics, user-only topics, counted in pages. No search volumes or estimates.
-- Discovered backlinks: links from crawled competitor pages (and from the workspace's other crawled websites) to the user's site, with provenance "observed in crawl of X on date", first/last seen, and lost when a recrawl of the source page no longer has the link.
-- UI: Competitors list + detail (inventory, overlap), Backlinks page; WCAG 2.2 AA, 320 px, refused forms keep input.
-- Tests on local fixture sites only, PGlite and PostgreSQL.
-
-After that: Search Console (item 10, against a local mock), KeywordBrain (11), RankSense (13), then JavaScript rendering (8, download approved).
+- An `IntegrationProvider` "google-search-console" (auth "oauth2") on the integration contract: authorization code flow with PKCE (S256) and a state parameter bound to the user and workspace, token exchange, refresh tokens encrypted in the generic store, access token refresh, revoke (Google revoke endpoint + local erase), health from a real API call.
+- The OAuth client id/secret come from configuration (`SITESENSE_GOOGLE_CLIENT_ID`, `SITESENSE_GOOGLE_CLIENT_SECRET`); without them the Integrations page says "Built; needs a Google OAuth client to connect" and nothing can be started.
+- A fabric operation syncs Search Analytics rows (date, page, query; clicks, impressions, CTR, position) for a property and date range, paginated, with a rate quota per connection, stored with provenance observed / Google Search Console.
+- Tests against a mock server written in the tests that follows Google's documented request and response shapes; PGlite and PostgreSQL.
+- Capability matrix: "implemented, not verified against Google". Never shown as connected without a real connection.

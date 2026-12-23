@@ -1,6 +1,6 @@
 "use client";
 import { startTransition, useActionState, useEffect, useState } from "react";
-import { addRuleAction, addWebsite, createApiKeyAction, createEmailAction, createWebhookAction, type FormState } from "@/app/app/actions";
+import { addCompetitorAction, addRuleAction, addWebsite, createApiKeyAction, createEmailAction, createWebhookAction, type FormState } from "@/app/app/actions";
 import { SMTP_MAX_RECIPIENTS, SMTP_SECURITY_CHOICES, WEBHOOK_EVENT_CHOICES } from "@/lib/webhook-events";
 import { buttonClass, inputClass, labelClass } from "./ui";
 
@@ -165,6 +165,36 @@ export function CreateEmailForm() {
       </fieldset>
       <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow private network (for a server on your own network; otherwise private and local addresses are refused)</label>
       <button className={buttonClass.primary} disabled={pending} type="submit">Add email connection</button>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+export function AddCompetitorForm({ websites, canAllowPrivate, maxPages }: { websites: Array<{ id: string; url: string }>; canAllowPrivate: boolean; maxPages: number }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(addCompetitorAction, undefined);
+  const empty = { websiteId: websites[0]?.id ?? "", url: "", label: "", maxPages: "100", allowPrivate: false };
+  // Controlled so a refused submission keeps what was typed.
+  const [f, setF] = useState(empty);
+  const set = <K extends keyof typeof empty>(k: K, v: (typeof empty)[K]) => setF((cur) => ({ ...cur, [k]: v }));
+  useEffect(() => { if (state?.ok) setF((cur) => ({ ...empty, websiteId: cur.websiteId })); }, [state]);
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} className="space-y-3">
+      <div className="grid gap-3 md:grid-cols-[1.3fr_2fr]">
+        <div><label htmlFor="cp-site" className={labelClass}>Compare with your website</label>
+          <select id="cp-site" name="websiteId" value={f.websiteId} onChange={(e) => set("websiteId", e.target.value)} className={inputClass}>
+            {websites.map((w) => <option key={w.id} value={w.id}>{w.url}</option>)}
+          </select>
+        </div>
+        <div><label htmlFor="cp-url" className={labelClass}>Competitor URL</label><input id="cp-url" name="url" required value={f.url} onChange={(e) => set("url", e.target.value)} placeholder="https://competitor.example" className={inputClass} /></div>
+      </div>
+      <div className="grid gap-3 md:grid-cols-[2fr_1fr]">
+        <div><label htmlFor="cp-label" className={labelClass}>Name (optional)</label><input id="cp-label" name="label" maxLength={120} value={f.label} onChange={(e) => set("label", e.target.value)} className={inputClass} /></div>
+        <div><label htmlFor="cp-pages" className={labelClass}>Page budget per crawl</label><input id="cp-pages" name="maxPages" type="number" min={1} max={maxPages} value={f.maxPages} onChange={(e) => set("maxPages", e.target.value)} className={inputClass} /></div>
+      </div>
+      {canAllowPrivate && (
+        <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow a private or local address (development only)</label>
+      )}
+      <button className={buttonClass.primary} disabled={pending} type="submit">{pending ? "Adding…" : "Add competitor"}</button>
       <Feedback state={state} />
     </form>
   );

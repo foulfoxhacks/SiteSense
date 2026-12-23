@@ -9,11 +9,12 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@sitesense/competitor-graph": "workspace:*",
     "@sitesense/core": "workspace:*",
-    "@sitesense/policies": "workspace:*",
-    "@sitesense/database": "workspace:*",
     "@sitesense/crawling": "workspace:*",
-    "@sitesense/site-audit": "workspace:*",
-    "@sitesense/duplicate-sense": "workspace:*"
+    "@sitesense/database": "workspace:*",
+    "@sitesense/duplicate-sense": "workspace:*",
+    "@sitesense/policies": "workspace:*",
+    "@sitesense/site-audit": "workspace:*"
   }
 }

@@ -2,6 +2,20 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 13 (2026-12-23): CompetitorGraph and backlink discovery (Phase B item 12)
+
+- New package `@sitesense/competitor-graph` (pure): `pageTerms` (words and repeated two-word phrases, headings weighted, English stopwords), `topicOverlap` (shared, competitor-only, own-only topics counted in pages), `backlinksTo` (links from one site to another, one per source/target, followed wins), `checkCompetitorUrl`.
+- Migration `0007_competitor_graph`: `competitors`, `competitor_crawls`, `competitor_pages` (inventory + topic terms), `backlinks` (source kind competitor/website, source id, last crawl, first/last seen, lost). All in backups. Repository in `packages/database/src/competitors.ts`.
+- Operation `crawl.competitor` (low risk, read-only, concurrency key per competitor, budget `crawl_pages`): robots.txt, page budget (default 100, max 2,000), 1 s delay, two requests at a time, SSRF checks, no external link checks. Stores the inventory, records links to the user's website and marks earlier links lost only when their source page was fetched again without them.
+- Website crawls now also record links to the workspace's other websites as backlinks (source kind "website").
+- UI: Intelligence → Competitors (add form keeps input on refusal, SSRF pre-check, crawl, remove), competitor detail (inventory, topics, links to you, provenance line), Backlinks (filters by website and present/gone, evidence per link). docs/competitors.md.
+- Bugs found and fixed:
+  - `sameSite()` ignored the port, so two sites on one host (all local fixtures, or `example.com:8080` vs `example.com`) counted as one: the competitor crawl crawled the user's site as internal pages. It now compares the explicit port; the crawl's link `internal` flag uses it too.
+  - Topic phrases were joined across sentence and title/heading boundaries ("guide crawl"); text is now split on punctuation first.
+- Browser check in the built app (fresh scratch data dir, local fixture sites): own-site URL refused with input kept; private competitor refused by the SSRF pre-check with input kept; with "allow private" added; crawl succeeded through the worker (4 pages, 3 links, robots-disallowed page listed as such, not fetched); detail and Backlinks pages show the data with provenance; 320 px no horizontal overflow on all three pages; all fields labelled; no CSP violations.
+- Tests: `packages/competitor-graph/test/graph.test.ts` (6), `tests/competitors.test.ts` (4), one more in `packages/core/test/url.test.ts`. Mutation checks: lost marking not limited to re-fetched pages → 1 failure; external link checks on in competitor crawls → 1; port ignored in `sameSite` → 4; "followed wins" removed → survived at first (test used two different URLs), fixed with a new test → 1.
+- Verified: 153/153 (+1 skipped) PGlite, 154/154 PostgreSQL 17.12; typecheck clean; web build ok.
+
 ## Cycle 12 (2026-12-23): SiteAudit expansion (Phase B item 9)
 
 - Structured data (`packages/site-audit/src/schema-org.ts`, `schema-vocabulary.ts`): JSON-LD nodes are walked through `@graph`, arrays and nesting. New checks: `schema.context-missing`, `schema.type-case`, `schema.unknown-type` (against a built-in hierarchy of 847 schema.org types, with a "did you mean"), `schema.missing-required` and `schema.missing-recommended` (the properties Google documents for 15 rich result types, each finding linking the Google Search Central page), `schema.invalid-date` (ISO 8601) and `schema.breadcrumb-invalid`. Rules apply to subtypes (Restaurant is a LocalBusiness); FAQ Question/Answer rules apply only inside an FAQPage.

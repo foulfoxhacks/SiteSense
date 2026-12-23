@@ -37,7 +37,8 @@ Code existing is not completion.
 | Secret key rotation | implemented, verified | `tests/secrets.test.ts` (4 tests, both drivers) + CLI run |
 | Integration framework (contract, registry, lifecycle, health, revoke) | implemented, verified | `tests/integrations.test.ts`, `tests/email.test.ts`; webhooks and SMTP are connectable; browser check. OAuth flows are not built yet (no OAuth provider exists) |
 | Framework adapters (all 20) | not started | |
-| KeywordBrain, CompetitorGraph, RankSense, LinkPilot, backlinks | not started | need data sources; see INTEGRATION_STATUS |
+| CompetitorGraph + discovered backlinks | integration verified | `tests/competitors.test.ts` (fixture sites: robots, budget, SSRF refusal, lost links, isolation), `packages/competitor-graph/test`; browser check in the built app. Only pages SiteSense crawls; no SERP or third-party data |
+| KeywordBrain, RankSense, LinkPilot | not started | KeywordBrain and RankSense need Search Console data |
 | Search Console / Bing / GA | not started | need OAuth credentials |
 | ContentForge, AnswerSense | not started | need AI provider |
 | AI providers | not started | |

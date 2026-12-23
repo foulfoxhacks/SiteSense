@@ -24,7 +24,8 @@ States:
 | Reliability | Recovery supervisor | working | Process supervision only; no DNS/TLS monitoring of external sites. |
 | Reliability | Backup and restore | working | Logical, schema-versioned. |
 | Analytics | Search Console, Bing, rank tracking | not built | No search data is collected or shown. |
-| Intelligence | KeywordBrain, CompetitorGraph, LinkPilot, AnswerSense | not built | |
+| Intelligence | CompetitorGraph and discovered backlinks | partial | Competitor crawls with the same crawler (robots.txt, budget, 1 request/s default, SSRF checks); page inventory; topics shared with your latest crawl, counted in pages; links to your site observed on crawled competitor pages and your other websites, with the crawl they were seen in, and marked gone when removed. Not a backlink index. No SERP scraping, third-party link data or estimated metrics. See [competitors.md](competitors.md). |
+| Intelligence | KeywordBrain, LinkPilot, AnswerSense | not built | |
 | Social | TrendScout, PublishPilot and the other social modules | not built | None of the 14 platforms are connected. |
 | Developer | GitHub, Discord and Telegram growth | not built | |
 | Experiments | ConversionPilot, ViralLab, Digital Twin | not built | |

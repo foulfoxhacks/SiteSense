@@ -11,6 +11,9 @@ importers:
       '@sitesense/autopilot':
         specifier: workspace:*
         version: link:packages/autopilot
+      '@sitesense/competitor-graph':
+        specifier: workspace:*
+        version: link:packages/competitor-graph
       '@sitesense/core':
         specifier: workspace:*
         version: link:packages/core
@@ -89,6 +92,9 @@ importers:
       '@sitesense/autopilot':
         specifier: workspace:*
         version: link:../../packages/autopilot
+      '@sitesense/competitor-graph':
+        specifier: workspace:*
+        version: link:../../packages/competitor-graph
       '@sitesense/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -162,6 +168,9 @@ importers:
 
   packages/autopilot:
     dependencies:
+      '@sitesense/competitor-graph':
+        specifier: workspace:*
+        version: link:../competitor-graph
       '@sitesense/core':
         specifier: workspace:*
         version: link:../core
@@ -204,6 +213,12 @@ importers:
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:../site-audit
+
+  packages/competitor-graph:
+    dependencies:
+      '@sitesense/core':
+        specifier: workspace:*
+        version: link:../core
 
   packages/core:
     dependencies:

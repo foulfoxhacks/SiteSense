@@ -10,6 +10,8 @@ import { analyzeDuplicates } from "@sitesense/duplicate-sense";
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import type { BudgetKind, Risk } from "@sitesense/policies";
+import { crawlCompetitor, recordWebsiteBacklinks } from "./competitor-ops";
+import { sameSite } from "@sitesense/core";
 
 export interface OpContext {
   db: Db;
@@ -151,11 +153,12 @@ export const crawlWebsite: Operation<{ websiteId: string }, { crawlId: string; p
         // Links are written once at the end (a resumed crawl re-derives them from stored pages).
         const pagesSoFar = (await repo.allPageSnapshots(db, workspaceId, id)).map((r) => r.snapshot as CrawlPage);
         const linkRows = pagesSoFar.flatMap((p) => (p.extract?.links ?? []).filter((l) => l.url).map((l) => ({
-          workspaceId, crawlId: id, fromUrl: p.finalUrl, toUrl: l.url!, internal: new URL(l.url!).hostname.replace(/^www\./, "") === new URL(site.url).hostname.replace(/^www\./, ""),
+          workspaceId, crawlId: id, fromUrl: p.finalUrl, toUrl: l.url!, internal: sameSite(l.url!, site.url),
           nofollow: l.nofollow || robotsDirectives(p.extract?.metaRobots, p.headers["x-robots-tag"]).nofollow, anchorText: l.text,
           targetStatus: pagesSoFar.find((q) => q.url === l.url)?.finalStatus ?? res.external.find((e) => e.url === l.url)?.status ?? null,
         })));
         await repo.insertLinks(db, linkRows);
+        await recordWebsiteBacklinks(db, workspaceId, site, id, pagesSoFar);
         await repo.consumeBudget(db, workspaceId, "crawl_pages", Math.min(pagesSoFar.length, site.crawlMaxPages));
         await repo.updateCrawl(db, workspaceId, id, {
           status: "succeeded", stoppedReason: res.stoppedReason, pagesCrawled: pagesSoFar.length, robotsStatus: res.robotsStatus, robotsTxt: res.robots,
@@ -204,4 +207,4 @@ export const reanalyzeCrawl: Operation<{ crawlId: string }> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const OPERATIONS: Record<string, Operation<any, any>> = { [crawlWebsite.type]: crawlWebsite, [reanalyzeCrawl.type]: reanalyzeCrawl };
+export const OPERATIONS: Record<string, Operation<any, any>> = { [crawlWebsite.type]: crawlWebsite, [reanalyzeCrawl.type]: reanalyzeCrawl, [crawlCompetitor.type]: crawlCompetitor };

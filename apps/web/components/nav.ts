@@ -15,6 +15,10 @@ export const NAV: NavGroup[] = [
     { href: "/app/duplicates", label: "Duplicate content" },
     { href: "/app/links", label: "Internal links" },
   ] },
+  { label: "Intelligence", items: [
+    { href: "/app/competitors", label: "Competitors" },
+    { href: "/app/backlinks", label: "Backlinks" },
+  ] },
   { label: "Automation", items: [
     { href: "/app/automation", label: "AutoPilot" },
     { href: "/app/automation/policies", label: "Policies & budgets" },

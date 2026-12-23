@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertPublicUrl, decryptSecret, encryptSecret, hashPassword, isPrivateAddress, normalizeUrl, redact, safeFetch, UnsafeUrlError, verifyPassword } from "../src";
+import { assertPublicUrl, decryptSecret, encryptSecret, hashPassword, isPrivateAddress, normalizeUrl, redact, safeFetch, sameSite, UnsafeUrlError, verifyPassword } from "../src";
 
 describe("normalizeUrl", () => {
   it("canonicalizes case, ports, fragments, tracking params and query order", () => {
@@ -43,6 +43,11 @@ describe("secrets", () => {
     parts[3] = Buffer.from("tampered").toString("base64url");
     expect(() => decryptSecret(parts.join("."), key)).toThrow();
     expect(() => decryptSecret(env, "x".repeat(40))).toThrow();
+  });
+  it("treats hosts on different ports as different sites", () => {
+    expect(sameSite("http://www.example.com/a", "https://example.com/b")).toBe(true);
+    expect(sameSite("http://127.0.0.1:8080/", "http://127.0.0.1:8081/")).toBe(false);
+    expect(sameSite("https://example.com:443/", "https://example.com/")).toBe(true);
   });
   it("hashes and verifies passwords", () => {
     const h = hashPassword("correct horse battery");

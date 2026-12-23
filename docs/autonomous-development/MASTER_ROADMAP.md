@@ -23,7 +23,7 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 9. Done: SiteAudit expansion: schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, sitemap canonicalization, hreflang code/target/duplicate/self checks, `robots none` and scoped X-Robots-Tag handling (cycle 12).
 10. Search Console integration (OAuth; blocked on credentials for verification).
 11. KeywordBrain from Search Console data. No invented volumes.
-12. CompetitorGraph and backlink discovery from crawlable public data only.
+12. Done: CompetitorGraph and backlink discovery from crawlable public data only: polite competitor crawls, page inventory, topic overlap counted in pages, links to your site observed in SiteSense's own crawls with provenance and lost tracking (cycle 13).
 13. RankSense, only with a lawful data source (Search Console positions; no SERP scraping).
 
 ## Phase C: Growth capabilities

@@ -3,7 +3,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import * as repo from "@sitesense/database";
-import { normalizeUrl } from "@sitesense/core";
+import { assertPublicUrl, normalizeUrl } from "@sitesense/core";
+import { checkCompetitorUrl, COMPETITOR_MAX_PAGES } from "@sitesense/competitor-graph";
 import { checkHealth, connectProvider, revokeConnection, setConnectionEnabled } from "@sitesense/integrations";
 import { approve, cancel, propose } from "@sitesense/autopilot";
 import { canModifyPolicies, type BudgetKind, type Permission } from "@sitesense/policies";
@@ -273,4 +274,58 @@ export async function testEmailAction(formData: FormData) {
   const s = await guard("integration.manage");
   await repo.queueEmailDeliveries(await db(), s.workspace.id, "email.test", { message: "This is a test email from SiteSense. If you can read it, email notifications work.", requestedBy: s.user.id }, String(formData.get("connectionId")));
   revalidatePath("/app/settings/email");
+}
+
+// ---- CompetitorGraph ----------------------------------------------------------------
+
+export async function addCompetitorAction(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const s = await guard("project.write");
+    const d = await db();
+    const site = await repo.getWebsite(d, s.workspace.id, String(formData.get("websiteId") ?? ""));
+    if (!site) return { error: "Choose one of your websites." };
+    const existing = (await repo.listCompetitors(d, s.workspace.id, site.id)).map((c) => c.url);
+    const checked = checkCompetitorUrl(String(formData.get("url") ?? ""), site.url, existing);
+    if (!checked.ok) return { error: checked.error };
+    const maxPages = Number(formData.get("maxPages") || 100);
+    if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > COMPETITOR_MAX_PAGES) return { error: `Page budget must be between 1 and ${COMPETITOR_MAX_PAGES.toLocaleString("en")}.` };
+    const allowPrivate = formData.get("allowPrivate") === "on";
+    if (allowPrivate && !s.can("integration.manage")) return { error: "Only owners and admins can allow a private-network competitor." };
+    if (!allowPrivate) {
+      try {
+        await assertPublicUrl(checked.url);
+      } catch (e) {
+        return { error: `${(e as Error).message}. SiteSense only crawls public addresses unless an admin allows a private network.` };
+      }
+    }
+    const label = String(formData.get("label") ?? "").trim().slice(0, 120);
+    const c = await repo.createCompetitor(d, s.workspace.id, { websiteId: site.id, url: checked.url, label, crawlMaxPages: maxPages, allowPrivateNetwork: allowPrivate, createdBy: s.user.id });
+    await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "competitor.create", target: c.id, data: { url: checked.url, websiteId: site.id, allowPrivate } });
+    revalidatePath("/app/competitors");
+    return { ok: `Added ${checked.url}. Choose Crawl now to collect its pages.` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function crawlCompetitorNow(formData: FormData) {
+  const s = await guard("crawl.run");
+  const d = await db();
+  const c = await repo.getCompetitor(d, s.workspace.id, String(formData.get("competitorId")));
+  if (!c) throw new Error("Competitor not found");
+  const site = await repo.getWebsite(d, s.workspace.id, c.websiteId);
+  const a = await propose(d, { workspaceId: s.workspace.id, projectId: site?.projectId, operation: "crawl.competitor", input: { competitorId: c.id }, trigger: "user", principal: s.principal });
+  revalidatePath("/app/competitors");
+  redirect(`/app/automation/${a.id}`);
+}
+
+export async function removeCompetitorAction(formData: FormData) {
+  const s = await guard("project.write");
+  const d = await db();
+  const id = String(formData.get("competitorId"));
+  if (await repo.deleteCompetitor(d, s.workspace.id, id)) {
+    await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "competitor.delete", target: id });
+  }
+  revalidatePath("/app/competitors");
+  redirect("/app/competitors");
 }
