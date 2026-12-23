@@ -92,6 +92,9 @@ export const integrations = pgTable("integrations", {
   credentialEnvelope: text("credential_envelope"),
   capabilities: jsonb("capabilities").$type<Record<string, boolean>>().notNull().default({}),
   lastError: text("last_error"),
+  /** Delivery providers: failed deliveries in a row (each already retried); reset by a success or by turning the connection on. */
+  consecutiveFailures: integer("consecutive_failures").notNull().default(0),
+  lastSuccessAt: timestamp("last_success_at", { withTimezone: true }),
   createdBy: uuid("created_by"),
   createdAt: createdAt(),
 }, (t) => [index("integrations_ws_provider").on(t.workspaceId, t.provider)]);
@@ -343,6 +346,23 @@ export const webhookDeliveries = pgTable("webhook_deliveries", {
   createdAt: createdAt(),
   deliveredAt: timestamp("delivered_at", { withTimezone: true }),
 }, (t) => [index("webhook_deliveries_hook").on(t.webhookId, t.createdAt)]);
+
+/** One email notification to one SMTP connection (an `integrations` row with provider "smtp"). */
+export const emailDeliveries = pgTable("email_deliveries", {
+  id: id(),
+  workspaceId: ws(),
+  integrationId: uuid("integration_id").notNull().references(() => integrations.id, { onDelete: "cascade" }),
+  event: text("event").notNull(),
+  payload: jsonb("payload").notNull(),
+  status: text("status", { enum: ["pending", "succeeded", "failed"] }).notNull().default("pending"),
+  attempts: integer("attempts").notNull().default(0),
+  /** Last SMTP reply code, when the server answered. */
+  replyCode: integer("reply_code"),
+  error: text("error"),
+  durationMs: integer("duration_ms"),
+  createdAt: createdAt(),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+}, (t) => [index("email_deliveries_conn").on(t.integrationId, t.createdAt), index("email_deliveries_ws").on(t.workspaceId, t.createdAt)]);
 
 /** Named leases: exactly one holder at a time (for example the AutoPilot scheduler across many workers). */
 export const leases = pgTable("leases", {

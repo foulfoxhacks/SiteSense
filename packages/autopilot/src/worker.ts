@@ -11,6 +11,7 @@ import type { Db } from "@sitesense/database";
 import { createLogger, type Logger } from "@sitesense/core";
 import { executeAction, settleAbandonedAction, tick } from "./autopilot";
 import { deliverWebhook } from "./webhooks";
+import { deliverEmail } from "./email";
 
 export interface JobContext { signal: AbortSignal; heartbeat: () => Promise<void> }
 export type JobHandler = (db: Db, job: repo.ClaimedJob, ctx: JobContext) => Promise<unknown>;
@@ -22,6 +23,11 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot sign webhook deliveries");
     return deliverWebhook(db, job, { secretKey, signal: ctx.signal });
+  },
+  [repo.EMAIL_JOB]: (db, job, ctx) => {
+    const secretKey = process.env.SITESENSE_SECRET_KEY;
+    if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read SMTP passwords");
+    return deliverEmail(db, job, { secretKey, signal: ctx.signal, publicUrl: process.env.SITESENSE_PUBLIC_URL || undefined });
   },
 };
 export const JOB_TYPES = Object.keys(JOB_HANDLERS);

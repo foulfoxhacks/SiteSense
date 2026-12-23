@@ -51,6 +51,8 @@ The job queue is a set of PostgreSQL tables. Its rules:
 - **Storage:** each provider chooses its own.
   - Single-credential providers use the `integrations` table, with the credential AES-256-GCM encrypted and settings in `config`.
   - Webhooks keep their own `webhooks` and `webhook_deliveries` tables.
+  - Email (SMTP) connections use the generic store; each email is a row in `email_deliveries`.
+- **Notification delivery:** `notify()` records a notification and `emitEvent()` queues one fabric job per subscribed webhook (`webhook.deliver`) and per subscribed SMTP connection (`email.deliver`). The SMTP client in `@sitesense/core` (`smtp.ts`) is built on `node:net`/`node:tls`, with no dependency.
 - **Health:** results are based on evidence, such as recorded delivery results, and are never assumed.
 
 ## Storage

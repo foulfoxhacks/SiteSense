@@ -6,14 +6,14 @@ The order follows dependencies. A module starts only when what it stands on is t
 
 1. Done: PostgreSQL verification (local PostgreSQL 17, full suite + e2e).
 2. Done: Execution Fabric core (fencing, idempotency, concurrency keys, cancellation, reaping, worker registry, scheduler lease).
-3. **Packaging**: Dockerfile + compose (web, worker, PostgreSQL), systemd units, CI workflow running both test matrices. Docker is unavailable on the development machine, so container builds will be unverified until a host with Docker runs them.
-4. **External notifications**: signed webhooks (HMAC, retries through the fabric), then SMTP email. Needs no third-party account to test.
-5. **Integration framework**:
+3. Done: **Packaging**: Dockerfile + compose (web, worker, PostgreSQL), systemd units, CI workflow running both test matrices. The image and compose stack are built and smoke-tested in CI; the systemd units are unverified (no systemd host).
+4. Done: **External notifications**: signed webhooks (HMAC, retries through the fabric) and SMTP email (STARTTLS/TLS, AUTH, retries through the fabric). Needs no third-party account to test.
+5. Done: **Integration framework**:
    - A typed contract: install, configure, authorize, validate, health, rate-limit detection, revoke, audit.
    - Encrypted credentials through `encryptSecret`.
    - The first provider is the generic webhook. It needs no credentials.
 6. **Per-provider quotas**: rate windows (N per period) on top of concurrency keys.
-7. **API tests**: automated tests for `/api/v1` (auth, scopes, rate limit, CSV).
+7. Done: **API tests**: automated tests for `/api/v1` (auth, scopes, rate limit, CSV).
 
 ## Phase B: Core intelligence
 

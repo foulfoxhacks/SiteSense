@@ -655,7 +655,7 @@ export async function markNotificationsRead(db: Db, workspaceId: string) {
   await db.update(t.notifications).set({ readAt: new Date() }).where(and(eq(t.notifications.workspaceId, workspaceId), isNull(t.notifications.readAt)));
 }
 
-const publicIntegration = { id: t.integrations.id, provider: t.integrations.provider, label: t.integrations.label, status: t.integrations.status, config: t.integrations.config, capabilities: t.integrations.capabilities, lastError: t.integrations.lastError, createdAt: t.integrations.createdAt };
+const publicIntegration = { id: t.integrations.id, provider: t.integrations.provider, label: t.integrations.label, status: t.integrations.status, config: t.integrations.config, capabilities: t.integrations.capabilities, lastError: t.integrations.lastError, consecutiveFailures: t.integrations.consecutiveFailures, lastSuccessAt: t.integrations.lastSuccessAt, createdAt: t.integrations.createdAt };
 
 /** Generic-store connections. Never returns the credential envelope. */
 export async function listIntegrations(db: Db, workspaceId: string, provider?: string) {
@@ -681,7 +681,8 @@ export async function integrationSecret(db: Db, workspaceId: string, id: string,
 }
 
 export async function setIntegrationStatus(db: Db, workspaceId: string, id: string, status: "connected" | "disabled" | "error", lastError?: string | null) {
-  const r = await db.update(t.integrations).set({ status, ...(lastError !== undefined ? { lastError } : {}) })
+  // Turning a connection back on gives it a fresh failure count, like webhooks.
+  const r = await db.update(t.integrations).set({ status, ...(lastError !== undefined ? { lastError } : {}), ...(status === "connected" ? { consecutiveFailures: 0 } : {}) })
     .where(and(eq(t.integrations.workspaceId, workspaceId), eq(t.integrations.id, id), sql`${t.integrations.status} <> 'revoked'`)).returning({ id: t.integrations.id });
   return r.length > 0;
 }
@@ -793,6 +794,7 @@ export async function emitEvent(db: Db, workspaceId: string, event: string, data
     await enqueueJob(db, workspaceId, WEBHOOK_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `webhook-delivery:${d!.id}`, concurrencyKey: `webhook:${h.id}`, concurrencyLimit: 2 });
     ids.push(d!.id);
   }
+  if (!onlyWebhookId) await queueEmailDeliveries(db, workspaceId, event, data);
   return ids;
 }
 
@@ -825,4 +827,69 @@ export async function listDeliveries(db: Db, workspaceId: string, limit = 50) {
   return db.select({ d: t.webhookDeliveries, url: t.webhooks.url }).from(t.webhookDeliveries)
     .innerJoin(t.webhooks, eq(t.webhooks.id, t.webhookDeliveries.webhookId))
     .where(eq(t.webhookDeliveries.workspaceId, workspaceId)).orderBy(desc(t.webhookDeliveries.createdAt)).limit(limit);
+}
+
+// ---- Email notifications (SMTP connections in the generic integrations store) ----------------
+
+export const EMAIL_JOB = "email.deliver";
+export const SMTP_PROVIDER = "smtp";
+/** Turn an SMTP connection off after this many failed deliveries in a row (each already retried). */
+export const EMAIL_DISABLE_AFTER = 20;
+
+/** Queues one email delivery per active SMTP connection subscribed to the event (or only `onlyIntegrationId`, for tests). */
+export async function queueEmailDeliveries(db: Db, workspaceId: string, event: string, data: unknown, onlyIntegrationId?: string) {
+  const conns = await db.select({ id: t.integrations.id, config: t.integrations.config }).from(t.integrations)
+    .where(and(eq(t.integrations.workspaceId, workspaceId), eq(t.integrations.provider, SMTP_PROVIDER), eq(t.integrations.status, "connected"),
+      onlyIntegrationId ? eq(t.integrations.id, onlyIntegrationId) : undefined));
+  const ids: string[] = [];
+  for (const c of conns) {
+    const events = Array.isArray(c.config.events) ? (c.config.events as string[]) : [];
+    if (!onlyIntegrationId && !eventMatches(events, event)) continue;
+    const [d] = await db.insert(t.emailDeliveries).values({ workspaceId, integrationId: c.id, event, payload: { event, workspaceId, occurredAt: new Date().toISOString(), data } }).returning({ id: t.emailDeliveries.id });
+    await enqueueJob(db, workspaceId, EMAIL_JOB, { deliveryId: d!.id }, { maxAttempts: 5, idempotencyKey: `email-delivery:${d!.id}`, concurrencyKey: `smtp:${c.id}`, concurrencyLimit: 1 });
+    ids.push(d!.id);
+  }
+  return ids;
+}
+
+/** Delivery plus its connection, including the encrypted credential (worker use only). */
+export async function emailDeliveryForSending(db: Db, workspaceId: string, deliveryId: string) {
+  const [r] = await db.select({ d: t.emailDeliveries, c: t.integrations }).from(t.emailDeliveries)
+    .innerJoin(t.integrations, eq(t.integrations.id, t.emailDeliveries.integrationId))
+    .where(and(eq(t.emailDeliveries.workspaceId, workspaceId), eq(t.emailDeliveries.id, deliveryId)));
+  return r ?? null;
+}
+
+export async function recordEmailAttempt(db: Db, workspaceId: string, deliveryId: string, integrationId: string, r: { ok: boolean; final: boolean; replyCode?: number; error?: string; durationMs: number }) {
+  await db.update(t.emailDeliveries).set({
+    attempts: sql`${t.emailDeliveries.attempts} + 1`,
+    status: r.ok ? "succeeded" : r.final ? "failed" : "pending",
+    replyCode: r.replyCode ?? null, error: r.error?.slice(0, 1000) ?? null, durationMs: r.durationMs,
+    deliveredAt: r.ok ? new Date() : null,
+  }).where(and(eq(t.emailDeliveries.workspaceId, workspaceId), eq(t.emailDeliveries.id, deliveryId)));
+  const conn = and(eq(t.integrations.workspaceId, workspaceId), eq(t.integrations.id, integrationId));
+  if (r.ok) {
+    await db.update(t.integrations).set({ consecutiveFailures: 0, lastSuccessAt: new Date(), lastError: null }).where(conn);
+  } else if (r.final) {
+    const err = r.error?.slice(0, 1000) ?? "Delivery failed";
+    await db.update(t.integrations).set({
+      consecutiveFailures: sql`${t.integrations.consecutiveFailures} + 1`,
+      lastError: err,
+      status: sql`CASE WHEN ${t.integrations.status} = 'connected' AND ${t.integrations.consecutiveFailures} + 1 >= ${EMAIL_DISABLE_AFTER} THEN 'disabled' ELSE ${t.integrations.status} END`,
+    }).where(conn);
+  }
+}
+
+export async function listEmailDeliveries(db: Db, workspaceId: string, limit = 50) {
+  return db.select({ d: t.emailDeliveries, label: t.integrations.label }).from(t.emailDeliveries)
+    .innerJoin(t.integrations, eq(t.integrations.id, t.emailDeliveries.integrationId))
+    .where(eq(t.emailDeliveries.workspaceId, workspaceId)).orderBy(desc(t.emailDeliveries.createdAt)).limit(limit);
+}
+
+/** The most recent finished delivery of one connection, for health reports. */
+export async function lastEmailOutcome(db: Db, workspaceId: string, integrationId: string) {
+  const [r] = await db.select().from(t.emailDeliveries)
+    .where(and(eq(t.emailDeliveries.workspaceId, workspaceId), eq(t.emailDeliveries.integrationId, integrationId), sql`${t.emailDeliveries.status} <> 'pending'`))
+    .orderBy(desc(t.emailDeliveries.createdAt)).limit(1);
+  return r ?? null;
 }

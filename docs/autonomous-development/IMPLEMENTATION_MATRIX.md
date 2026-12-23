@@ -33,7 +33,7 @@ Code existing is not completion.
 | Recovery supervisor | integration verified | killed web process, restarted with incident record |
 | Web dashboard | integration verified | all routes render; 320px and 1440px checked; light theme and focus checked |
 | CLI | integration verified | init/doctor/crawl/audit/reports/backup/restore/users on real data |
-| Integration framework (contract, registry, lifecycle, health, revoke) | implemented, verified | `tests/integrations.test.ts`; webhooks are the first provider; browser check. OAuth flows are not built yet (no OAuth provider exists) |
+| Integration framework (contract, registry, lifecycle, health, revoke) | implemented, verified | `tests/integrations.test.ts`, `tests/email.test.ts`; webhooks and SMTP are connectable; browser check. OAuth flows are not built yet (no OAuth provider exists) |
 | Framework adapters (all 20) | not started | |
 | KeywordBrain, CompetitorGraph, RankSense, LinkPilot, backlinks | not started | need data sources; see INTEGRATION_STATUS |
 | Search Console / Bing / GA | not started | need OAuth credentials |
@@ -45,7 +45,7 @@ Code existing is not completion.
 | Remediation / Heal for websites | not started | |
 | MCP server, plugin SDK | not started | |
 | Webhook notifications | implemented, verified | signed, retried, SSRF-checked, auto-disabled; 7 tests + browser check |
-| Email notifications | not started | |
+| Email notifications (SMTP) | implemented, verified | `tests/email.test.ts` (17 tests) against a local SMTP sink: STARTTLS, implicit TLS, AUTH PLAIN/LOGIN, no downgrade, SSRF, header injection, retries, permanent refusals, auto-disable; browser check with a test email through the embedded worker. No real mail server tested |
 | Docker image + compose | implemented, verified | CI job `container` builds the image and brings up PostgreSQL + web + worker; health reports postgres and a running worker |
 | systemd units | implemented | not run: no systemd host |
 | CI workflow | implemented, running | GitHub Actions on foulfoxhacks/sitesense: typecheck, tests on PGlite + PostgreSQL 16/17, web build, image build + compose smoke test |

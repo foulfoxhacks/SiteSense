@@ -10,7 +10,7 @@
 - **Audit titles are stored at crawl time.** Wording changes to checks show up only after the next crawl or re-analysis.
 - **CSP allows inline scripts and styles** (no nonces yet).
 - **The REST API has no write endpoints** beyond proposing a crawl.
-- **External notifications are webhooks only.** No email, Discord or Telegram delivery.
+- **External notifications are webhooks and email (SMTP) only.** No Discord or Telegram delivery. Emails are plain text, in English, one per notification (no digests).
 - **The systemd units are unverified.** They have not run on a systemd host. The Docker image and compose stack are built and smoke-tested in CI.
 - **Windows long paths:** see [install.md](install.md#windows-long-paths).
 
@@ -23,7 +23,7 @@ These modules from the blueprint are not implemented. No UI, API or CLI command 
 - Developer and community growth.
 - ConversionPilot, Analytics integrations (Search Console, Bing, GA) and the Digital Twin.
 - SiteSense Heal (website remediation), framework adapters, AI providers, the MCP server and the plugin SDK.
-- External notification delivery.
+- Chat notifications (Discord, Telegram).
 
 ## Continuation point
 

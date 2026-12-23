@@ -14,7 +14,15 @@ Findings from development cycles. Severity uses the same scale as the audit (cri
 | S-11 | Requests with invalid API keys are not rate limited (only valid keys are). | low | open: keys have 192 bits of entropy, so guessing is infeasible; the cost is one indexed lookup per request. Add a per-IP limit for 401s with the shared limiter (S-5). |
 | S-7 | Webhook URLs are attacker-influenced outbound requests (SSRF). | high if unchecked | **mitigated**: public-address check when saving and again on every send; redirects refused; private networks only by explicit opt-in, which only owners and admins can set and is audited and shown in the list. Residual: DNS rebinding between the check and the connection (same as the crawler). |
 | S-8 | Webhook secrets at rest. | medium | **mitigated**: AES-256-GCM with SITESENSE_SECRET_KEY; never returned by list queries (test asserts it); shown once. Changing SITESENSE_SECRET_KEY makes stored secrets unreadable (known issue 9). |
+| S-12 | SMTP host is attacker-influenced (SSRF, credential theft through a downgrade). | high if unchecked | **mitigated** in cycle 7: host resolved and checked for public addresses when saving and again on every connection, and the client connects to the checked address (no DNS-rebinding window); private networks only by explicit opt-in. Passwords sent only over verified TLS; STARTTLS mode never falls back to plain text (test with a server offering AUTH but no STARTTLS: no AUTH sent; a mutation that allowed the fallback failed the test). |
+| S-13 | Email header injection through notification titles. | medium if unchecked | **mitigated**: CR/LF in the subject become spaces; other header values with line breaks are refused; addresses are validated; non-ASCII is RFC 2047 encoded. Test plus a mutation check. |
+| S-14 | SMTP passwords at rest. | medium | **mitigated**: AES-256-GCM in `integrations.credential_envelope`, never in `config` or list queries (tests assert it); erased on removal. Same key-rotation gap as S-8 (known issue 9). |
 | S-9 | Replay of signed webhooks. | low | mitigated: timestamp in the signed string; `verifyWebhookSignature` rejects anything older than 5 minutes; a delivery id is included for deduplication. |
+
+Checks that held in cycle 7:
+- Email server actions require `integration.manage` (owner/admin) and go through the audited lifecycle.
+- SMTP error texts stored for display come from server replies and SiteSense's own messages, capped at 1000 characters; the AUTH command (which carries the password) is never put into an error.
+- The test TLS key in `tests/fixtures/test-tls.ts` is a self-signed test-only key for localhost; it protects nothing.
 
 Checks that held in cycle 4:
 - Test payloads carry the user id, not the email address.

@@ -15,6 +15,8 @@ All settings are environment variables. The CLI reads `.env` from the current di
 | `SITESENSE_AUTO_MIGRATE` | unset | worker | `1` makes a standalone worker apply migrations on start. The web app always applies them. |
 | `SITESENSE_ALLOW_PGLITE_WORKER` | unset | worker | `1` lets the standalone worker open an embedded database. Only for when the web app is not running. |
 | `WORKER_HEALTH_PORT` | unset | worker | Exposes the worker's health check over HTTP on this port. |
+| `SITESENSE_PUBLIC_URL` | unset | worker | Base URL of the web app, for example `https://sitesense.example.com`. Email notifications then contain full links; without it they name the page path. |
+| `NODE_EXTRA_CA_CERTS` | unset | worker, web | Standard Node.js setting: a PEM file of extra trusted CAs. Use it when your SMTP server has a certificate from a private CA. |
 | `SITESENSE_TEST_PG_URL` | unset | tests | Runs the database tests against a real PostgreSQL server; each test file gets its own database. |
 | `SITESENSE_PG_BIN` | bundled binaries | `scripts/pg-test-server.ts` | Directory holding `initdb` and `postgres` for the local test server. |
 

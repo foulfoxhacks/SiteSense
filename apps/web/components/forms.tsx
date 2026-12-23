@@ -1,7 +1,7 @@
 "use client";
 import { startTransition, useActionState, useEffect, useState } from "react";
-import { addRuleAction, addWebsite, createApiKeyAction, createWebhookAction, type FormState } from "@/app/app/actions";
-import { WEBHOOK_EVENT_CHOICES } from "@/lib/webhook-events";
+import { addRuleAction, addWebsite, createApiKeyAction, createEmailAction, createWebhookAction, type FormState } from "@/app/app/actions";
+import { SMTP_MAX_RECIPIENTS, SMTP_SECURITY_CHOICES, WEBHOOK_EVENT_CHOICES } from "@/lib/webhook-events";
 import { buttonClass, inputClass, labelClass } from "./ui";
 
 function Feedback({ state }: { state: FormState }) {
@@ -119,6 +119,53 @@ export function CreateWebhookForm() {
           <button type="button" className={buttonClass.secondary} onClick={() => { void navigator.clipboard.writeText(state.secret!); setCopied(true); }}>{copied ? "Copied" : "Copy"}</button>
         </div>
       )}
+    </form>
+  );
+}
+
+const EMPTY_EMAIL = { label: "", host: "", port: "", security: "starttls", username: "", password: "", from: "", recipients: "", allowPrivate: false, events: ["notification.*"] as string[] };
+
+export function CreateEmailForm() {
+  const [state, action, pending] = useActionState<FormState, FormData>(createEmailAction, undefined);
+  // Controlled so a refused submission keeps what was typed.
+  const [f, setF] = useState(EMPTY_EMAIL);
+  const set = <K extends keyof typeof EMPTY_EMAIL>(k: K, v: (typeof EMPTY_EMAIL)[K]) => setF((cur) => ({ ...cur, [k]: v }));
+  useEffect(() => { if (state?.ok) setF(EMPTY_EMAIL); }, [state]);
+  const defaultPort = f.security === "tls" ? "465" : f.security === "none" ? "25" : "587";
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} className="space-y-3">
+      <div className="grid gap-3 md:grid-cols-[2fr_1fr_1.4fr]">
+        <div><label htmlFor="em-host" className={labelClass}>SMTP server</label><input id="em-host" name="host" required value={f.host} onChange={(e) => set("host", e.target.value)} placeholder="smtp.example.com" autoComplete="off" className={inputClass} /></div>
+        <div><label htmlFor="em-port" className={labelClass}>Port (optional)</label><input id="em-port" name="port" inputMode="numeric" value={f.port} onChange={(e) => set("port", e.target.value)} placeholder={defaultPort} className={inputClass} /></div>
+        <div><label htmlFor="em-sec" className={labelClass}>Security</label>
+          <select id="em-sec" name="security" value={f.security} onChange={(e) => set("security", e.target.value)} className={inputClass}>
+            {SMTP_SECURITY_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+        </div>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div><label htmlFor="em-user" className={labelClass}>Username (optional)</label><input id="em-user" name="username" value={f.username} onChange={(e) => set("username", e.target.value)} autoComplete="off" className={inputClass} /></div>
+        <div><label htmlFor="em-pass" className={labelClass}>Password (optional)</label><input id="em-pass" name="password" type="password" value={f.password} onChange={(e) => set("password", e.target.value)} autoComplete="new-password" className={inputClass} /></div>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        <div><label htmlFor="em-from" className={labelClass}>From address</label><input id="em-from" name="from" type="email" required value={f.from} onChange={(e) => set("from", e.target.value)} placeholder="sitesense@example.com" className={inputClass} /></div>
+        <div><label htmlFor="em-label" className={labelClass}>Name (optional)</label><input id="em-label" name="label" maxLength={120} value={f.label} onChange={(e) => set("label", e.target.value)} placeholder="Ops mailbox" className={inputClass} /></div>
+      </div>
+      <div>
+        <label htmlFor="em-to" className={labelClass}>Recipients (up to {SMTP_MAX_RECIPIENTS}, separated by commas or new lines)</label>
+        <textarea id="em-to" name="recipients" required rows={2} value={f.recipients} onChange={(e) => set("recipients", e.target.value)} placeholder="ops@example.com" className={`${inputClass} h-auto py-1.5`} />
+      </div>
+      <fieldset>
+        <legend className={labelClass}>Send these events</legend>
+        <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+          {WEBHOOK_EVENT_CHOICES.map((c) => (
+            <label key={c.value} className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="events" value={c.value} checked={f.events.includes(c.value)} onChange={(e) => set("events", e.target.checked ? [...f.events, c.value] : f.events.filter((x) => x !== c.value))} className="accent-[var(--accent)]" />{c.label} <span className="font-mono text-[11.5px] text-muted">{c.value}</span></label>
+          ))}
+        </div>
+      </fieldset>
+      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow private network (for a server on your own network; otherwise private and local addresses are refused)</label>
+      <button className={buttonClass.primary} disabled={pending} type="submit">Add email connection</button>
+      <Feedback state={state} />
     </form>
   );
 }

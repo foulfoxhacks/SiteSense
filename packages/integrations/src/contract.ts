@@ -24,7 +24,7 @@ export const CATEGORY_LABELS: Record<ProviderCategory, string> = {
 export interface ConfigField {
   key: string;
   label: string;
-  type: "url" | "text" | "secret" | "boolean" | "multiselect";
+  type: "url" | "text" | "secret" | "boolean" | "multiselect" | "number" | "select" | "email" | "emails";
   required?: boolean;
   help?: string;
   options?: ReadonlyArray<{ value: string; label: string }>;
@@ -37,6 +37,8 @@ export interface ProviderContext {
   actorId?: string;
   /** SITESENSE_SECRET_KEY, for encrypting stored credentials. */
   secretKey: string;
+  /** Extra trusted CA certificates (PEM) for providers that open TLS connections themselves. Tests use it; deployments use NODE_EXTRA_CA_CERTS. */
+  tlsCa?: string;
 }
 
 export type ConnectionState = "active" | "disabled" | "error" | "revoked";
@@ -65,7 +67,7 @@ export interface IntegrationProvider<C = Record<string, unknown>> {
   name: string;
   category: ProviderCategory;
   description: string;
-  auth: "none" | "signing-secret" | "api-key" | "oauth2";
+  auth: "none" | "signing-secret" | "api-key" | "oauth2" | "password";
   /** What a connection lets SiteSense do, e.g. "notifications.deliver". */
   capabilities: readonly string[];
   /** Where users manage connections, when the provider has its own page. */

@@ -2,6 +2,19 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 7 (2026-12-23): SMTP email notifications
+
+- **SMTP client** (`packages/core/src/smtp.ts`, no new dependency): EHLO, STARTTLS, implicit TLS, AUTH PLAIN/LOGIN, MAIL/RCPT/DATA, QUIT; multi-line replies; timeouts; partial recipient refusals reported. Passwords only over verified TLS, no STARTTLS downgrade. Connects to the address the SSRF check approved (`resolvePublicHost`, factored out of `assertPublicUrl`). Header values are checked for CR/LF; non-ASCII subjects are RFC 2047 encoded; body is base64 UTF-8.
+- **`smtp` provider** on the integration contract, replacing the planned entry: host, port (default by security mode), security (STARTTLS/TLS/none), username, password (encrypted in the generic store), from, up to 10 recipients, events, private-network opt-in. Plain SMTP is allowed only on a private network and without sign-in. Health runs a real connection check (EHLO, TLS, AUTH; no mail sent) and combines it with the last delivery outcome.
+- **Delivery** as `email.deliver` fabric jobs (registered in `JOB_HANDLERS`), queued by `emitEvent` for the same `notification.*` events as webhooks, one concurrency slot per connection. Temporary failures retry 5 times with backoff; permanent refusals (5xx, refused sign-in) fail at once. A connection switches off after 20 failed emails in a row; turning it on resets the count.
+- Migration `0004_email_notifications`: `email_deliveries` table (backed up) and `consecutive_failures` / `last_success_at` on `integrations`.
+- **Settings → Email** page (form keeps input after a refused submit; Check connection, Send test, Turn off/on, Remove; recent emails), linked from Settings → Integrations and the nav.
+- New settings: `SITESENSE_PUBLIC_URL` (full links in emails); `NODE_EXTRA_CA_CERTS` documented for private CAs.
+- Test fixtures: an in-test SMTP sink (`tests/fixtures/smtp-sink.ts`) and a test-only self-signed certificate.
+- Found while testing: the first "no password without TLS" test used a sink that refused STARTTLS with 503, so a downgrade mutation still passed. The test now uses a sink that offers AUTH but not STARTTLS, and the mutation fails it.
+- Docs: MASTER_ROADMAP now marks finished Phase A items (3, 4, 5, 7) with "Done:".
+- Verified: 107/107 tests on PGlite and PostgreSQL 17.12; typecheck clean; web build ok; browser check in the running app with a local sink. No real mail server or external recipient was used.
+
 ## Cycle 6 (2026-12-23): API tests
 
 - `apps/web/test/api.test.ts` (14 tests) calls the real `/api/v1` route handlers with real API keys against a fresh database. Vitest aliases `@/`, `server-only` and `next/server` so the web app's code runs unmodified.

@@ -28,6 +28,6 @@ States:
 | Social | TrendScout, PublishPilot and the other social modules | not built | None of the 14 platforms are connected. |
 | Developer | GitHub, Discord and Telegram growth | not built | |
 | Experiments | ConversionPilot, ViralLab, Digital Twin | not built | |
-| Integration | Integration framework | partial | Provider contract, registry, audited lifecycle, health checks. Only webhooks are connectable. |
+| Integration | Integration framework | partial | Provider contract, registry, audited lifecycle, health checks. Webhooks and email (SMTP) are connectable; no OAuth providers. |
 | Integration | Framework adapters, plugin SDK, MCP server | not built | Standalone crawling works for any site. |
-| Notifications | External delivery | partial | Signed webhooks with retries and SSRF checks. No email, Discord or Telegram. |
+| Notifications | External delivery | partial | Signed webhooks and SMTP email, both with retries, SSRF checks and auto-disable. No Discord or Telegram. |

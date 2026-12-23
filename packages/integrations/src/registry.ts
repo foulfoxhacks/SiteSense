@@ -1,5 +1,6 @@
 import type { IntegrationProvider, PlannedProvider, ProviderEntry } from "./contract";
 import { webhookProvider } from "./providers/webhook";
+import { smtpProvider } from "./providers/smtp";
 
 const planned = (id: string, name: string, category: PlannedProvider["category"], requirement: string): PlannedProvider => ({ kind: "planned", id, name, category, requirement });
 
@@ -11,7 +12,7 @@ const NEEDS_DEV_ACCESS = "Official developer access for this platform. Publishin
  */
 const BUILT_IN: readonly ProviderEntry[] = [
   webhookProvider,
-  planned("smtp", "Email (SMTP)", "notifications", "An SMTP server. Next on the roadmap; testable against a local SMTP sink."),
+  smtpProvider,
   planned("google-search-console", "Google Search Console", "search-data", "A Google Cloud OAuth client and a verified property."),
   planned("bing-webmaster", "Bing Webmaster Tools", "search-data", "A Bing Webmaster API key."),
   planned("google-analytics", "Google Analytics 4", "analytics", "A Google Cloud OAuth client with Analytics access."),

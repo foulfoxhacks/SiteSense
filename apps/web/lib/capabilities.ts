@@ -22,7 +22,7 @@ export const CAPABILITIES: Capability[] = [
   { area: "Social", name: "Social analytics and publishing", state: "not-built", note: "No social network adapters. None of the 14 listed platforms are connected." },
   { area: "Developer", name: "Repository and community growth", state: "not-built", note: "GitHub, Discord and Telegram integrations are not implemented." },
   { area: "Experiments", name: "ConversionPilot, ViralLab, Digital Twin", state: "not-built", note: "No experiment runner, analytics collection or preview environments." },
-  { area: "Integration", name: "Integration framework", state: "partial", note: "One provider contract with a registry, audited connect/health/revoke and encrypted credentials. Webhooks are the only connectable provider; OAuth providers are not built." },
+  { area: "Integration", name: "Integration framework", state: "partial", note: "One provider contract with a registry, audited connect/health/revoke and encrypted credentials. Webhooks and email (SMTP) are connectable; OAuth providers are not built." },
   { area: "Integration", name: "Framework adapters, plugin SDK, MCP server", state: "not-built", note: "Standalone crawler mode works for any site. No in-framework adapters, plugin loader or MCP tools yet." },
-  { area: "Notifications", name: "External delivery", state: "partial", note: "Signed webhooks (HMAC-SHA256, retries with backoff, SSRF-checked, auto-disabled after repeated failures). No email, Discord or Telegram delivery." },
+  { area: "Notifications", name: "External delivery", state: "partial", note: "Signed webhooks (HMAC-SHA256) and plain-text email through your own SMTP server (STARTTLS/TLS, AUTH PLAIN/LOGIN). Both retry with backoff, are SSRF-checked and switch off after repeated failures. No Discord or Telegram delivery." },
 ];

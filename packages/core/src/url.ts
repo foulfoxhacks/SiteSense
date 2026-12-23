@@ -138,16 +138,29 @@ export async function assertPublicUrl(url: string, opts: UrlSafetyOptions = {}):
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new UnsafeUrlError(`Scheme ${u.protocol} not allowed`, url);
   if (u.username || u.password) throw new UnsafeUrlError("Credentials in URL are not allowed", url);
   if (opts.allowPrivateNetwork) return;
-  const host = u.hostname.replace(/^\[|\]$/g, "");
-  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) {
-    throw new UnsafeUrlError(`Host ${host} is a local name`, url);
-  }
-  const addresses = isIP(host) ? [host] : await (opts.resolve ?? defaultResolve)(host).catch(() => {
-    throw new UnsafeUrlError(`DNS resolution failed for ${host}`, url);
+  await resolvePublicHost(u.hostname, opts, url);
+}
+
+/**
+ * Resolves a bare host name (or IP literal) and returns its addresses. Unless private networks are
+ * allowed, throws UnsafeUrlError when the name is local or any address is non-public. Callers that
+ * open their own sockets (SMTP) should connect to a returned address, so the address that was
+ * checked is the one used.
+ */
+export async function resolvePublicHost(hostname: string, opts: UrlSafetyOptions = {}, label = hostname): Promise<string[]> {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  const resolveAll = () => (isIP(host) ? Promise.resolve([host]) : (opts.resolve ?? defaultResolve)(host)).catch(() => {
+    throw new UnsafeUrlError(`DNS resolution failed for ${host}`, label);
   });
-  if (addresses.length === 0) throw new UnsafeUrlError(`No addresses for ${host}`, url);
+  if (opts.allowPrivateNetwork) return resolveAll();
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) {
+    throw new UnsafeUrlError(`Host ${host} is a local name`, label);
+  }
+  const addresses = await resolveAll();
+  if (addresses.length === 0) throw new UnsafeUrlError(`No addresses for ${host}`, label);
   const bad = addresses.find(isPrivateAddress);
-  if (bad) throw new UnsafeUrlError(`Host ${host} resolves to non-public address ${bad}`, url);
+  if (bad) throw new UnsafeUrlError(`Host ${host} resolves to non-public address ${bad}`, label);
+  return addresses;
 }
 
 export interface SafeFetchHop {

@@ -16,7 +16,7 @@ export const BACKUP_TABLES = [
   "organizations", "users", "sessions", "workspaces", "memberships", "api_keys", "projects", "websites", "integrations",
   "policy_rules", "resource_budgets", "crawls", "crawl_pages", "crawl_links", "findings", "duplicate_clusters", "page_stats",
   "actions", "action_events", "jobs", "health_checks", "incidents", "audit_events", "notifications",
-  "webhooks", "webhook_deliveries",
+  "webhooks", "webhook_deliveries", "email_deliveries",
 ] as const;
 
 /** Tables deliberately left out of backups: runtime state that is rebuilt when processes start. */

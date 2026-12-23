@@ -226,4 +226,51 @@ export async function checkIntegrationHealthAction(formData: FormData) {
   const { ctx } = await integrationContext("integration.manage");
   await checkHealth(ctx, String(formData.get("provider")), String(formData.get("connectionId")));
   revalidatePath("/app/settings/integrations");
+  revalidatePath("/app/settings/email");
+}
+
+// ---- Email (SMTP) -----------------------------------------------------------------------------
+
+export async function createEmailAction(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const { ctx } = await integrationContext("integration.manage");
+    const r = await connectProvider(ctx, "smtp", {
+      label: formData.get("label") ?? "",
+      host: formData.get("host") ?? "",
+      port: formData.get("port") ?? "",
+      security: formData.get("security") ?? "starttls",
+      username: formData.get("username") ?? "",
+      password: formData.get("password") ?? "",
+      from: formData.get("from") ?? "",
+      recipients: formData.get("recipients") ?? "",
+      events: formData.getAll("events").map(String),
+      allowPrivateNetwork: formData.get("allowPrivate") === "on",
+    });
+    if (!r.ok) return { error: Object.values(r.errors).join(" ") };
+    revalidatePath("/app/settings/email");
+    revalidatePath("/app/settings/integrations");
+    return { ok: "Email connection added. Use \"Check connection\" to test the server, then \"Send test\" to check the recipients." };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function toggleEmailAction(formData: FormData) {
+  const { ctx } = await integrationContext("integration.manage");
+  await setConnectionEnabled(ctx, "smtp", String(formData.get("connectionId")), formData.get("enable") === "1");
+  revalidatePath("/app/settings/email");
+  revalidatePath("/app/settings/integrations");
+}
+
+export async function removeEmailAction(formData: FormData) {
+  const { ctx } = await integrationContext("integration.manage");
+  await revokeConnection(ctx, "smtp", String(formData.get("connectionId")));
+  revalidatePath("/app/settings/email");
+  revalidatePath("/app/settings/integrations");
+}
+
+export async function testEmailAction(formData: FormData) {
+  const s = await guard("integration.manage");
+  await repo.queueEmailDeliveries(await db(), s.workspace.id, "email.test", { message: "This is a test email from SiteSense. If you can read it, email notifications work.", requestedBy: s.user.id }, String(formData.get("connectionId")));
+  revalidatePath("/app/settings/email");
 }

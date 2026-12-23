@@ -1,12 +1,12 @@
 # Integration status
 
-No third-party integration is connected. Outbound webhooks are the only external delivery, and they go only to endpoints a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
+No third-party integration is connected. Outbound webhooks and SMTP email are the only external delivery, and they go only to endpoints and mail servers a workspace owner or admin adds. This table records what each one needs before work can be verified. A missing credential blocks verification of that integration only, never the rest of the program.
 
 | Integration | Needed for | Requirement | Status |
 |---|---|---|---|
 | PostgreSQL (self-hosted) | multi-process deployments | none | verified locally (17.12) |
 | Generic signed webhooks | notifications | none (local receiver for tests) | **verified**; first provider on the integration contract (`@sitesense/integrations`) |
-| SMTP | email notifications | an SMTP server (a local test server works) | not started |
+| SMTP | email notifications | an SMTP server (a local test server works) | **verified** against a local sink (STARTTLS, TLS, AUTH PLAIN/LOGIN, refusals) and in the running app; no real mail server or external recipient was used |
 | Google Search Console | keywords, rankings, indexing data | Google Cloud OAuth client and a verified property; **user approval needed** | not started |
 | Bing Webmaster Tools | search data | API key; **user approval needed** | not started |
 | Google Analytics 4 | conversion, traffic | OAuth; **user approval needed** | not started |

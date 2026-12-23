@@ -1,12 +1,10 @@
 # Current task
 
-**Cycle 7: SMTP email notifications** (NEXT_ACTIONS item 1). Not started; selected as next.
+**Cycle 8: Shared rate limiter in the database** (NEXT_ACTIONS item 1). Not started; selected as next.
 
 Acceptance criteria:
-- An `smtp` provider on the integration contract. It replaces the planned entry in `packages/integrations/src/registry.ts`.
-  - Config: host, port, TLS mode, username, password (encrypted in the generic store), from address and recipients.
-  - Validation: refuses private hosts unless the connection opts in, like webhooks.
-- Delivery runs as fabric jobs (`email.deliver`), with retries and the same notification events and subscriptions as webhooks.
-- Health comes from real results: a connection check (EHLO + AUTH) on "Check now", and the last delivery outcome.
-- Tested against a local SMTP sink started inside the test. No external mail is sent; sending to real recipients is an external action and stays with the user.
-- No new runtime dependency unless it is clearly justified. A minimal SMTP client over `node:net`/`node:tls` is preferred.
+- `apps/web/lib/rate-limit.ts` keeps its counters in PostgreSQL/PGlite instead of process memory, so login and API-key limits hold across web replicas (closes SECURITY_REVIEW S-5).
+- Requests with an invalid or revoked API key are limited per client IP (closes S-11), and the limit returns 429 with `Retry-After`.
+- `apps/web/test/api.test.ts` keeps passing.
+- New tests: two "replicas" (two database connections) share one limit; windows reset; separate keys do not affect each other.
+- Old counter rows are cleaned up so the table does not grow without bound.

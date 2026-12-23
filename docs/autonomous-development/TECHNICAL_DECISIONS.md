@@ -40,3 +40,7 @@ Docker is not available on the development machine, so `embedded-postgres` provi
 - **Health:** results come only from real evidence. For example, webhook health comes from recorded delivery results, and a webhook that has never delivered reports `unknown`, not healthy.
 - **Runtime state:** `integration_health` is excluded from backups.
 - **Tests:** `registerProvider` exists for tests now and for the plugin SDK later.
+
+## TD-8: Own SMTP client instead of a mail library (2026-12-23)
+
+Email notifications need a small part of SMTP: EHLO, STARTTLS, AUTH PLAIN/LOGIN, MAIL/RCPT/DATA. `packages/core/src/smtp.ts` does this in about 300 lines over `node:net`/`node:tls`. A library such as nodemailer would add a runtime dependency (supply-chain review, updates) for features we do not use (HTML, attachments, pooling, OAuth2). Writing our own also lets the client connect to the exact address the SSRF check approved, which a library that resolves the name again would not. Messages are plain text, UTF-8, base64 encoded, so no 8BITMIME or line-length handling is needed. Permanent refusals (5xx, refused sign-in) are recorded as failed without retries; temporary ones are retried by the fabric. Revisit if HTML email or OAuth2 (XOAUTH2) is needed.
