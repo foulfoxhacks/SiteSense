@@ -3,4 +3,5 @@ export const WEBHOOK_EVENT_CHOICES = [
   { value: "notification.*", label: "All notifications" },
   { value: "notification.action", label: "AutoPilot action results" },
   { value: "notification.approval", label: "Actions waiting for approval" },
+  { value: "notification.rank", label: "Search Console position drops" },
 ] as const;

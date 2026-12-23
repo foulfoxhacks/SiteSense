@@ -10,7 +10,7 @@ import {
   checkHealth, configureSearchConsoleForTests, connectProvider, getProvider, GSC_SCOPE, revokeConnection, searchConsoleSetup,
   selectSearchConsoleProperty, startSearchConsoleAuthorization, type ProviderContext,
 } from "@sitesense/integrations";
-import { addDays, gscTuning, pacificToday, propose, runOnce } from "@sitesense/autopilot";
+import { addDays, checkRankMovements, gscTuning, pacificToday, propose, runOnce, tick } from "@sitesense/autopilot";
 import { freshDb, seedWorkspace } from "./helpers";
 import { startGoogleMock, type GoogleMock, type MockRow } from "./fixtures/google-mock";
 
@@ -180,6 +180,40 @@ describe("Search Console sync (gsc.sync)", () => {
     return { s, site, id };
   }
 
+  it("runs daily on the schedule (default policy rule) and notifies webhooks of position drops", async () => {
+    const { s, site, id } = await connected();
+    const end = day(3);
+    const series: MockRow[] = [];
+    for (let i = 0; i < 14; i++) {
+      const d = addDays(end, -i);
+      const pos = i < 7 ? 12 : 4; // last 7 days at 12, the 7 before at 4: a drop of 8 places
+      series.push({ date: d, query: "seo audit tool", page: "https://example.test/audit", clicks: 1, impressions: 10, ctr: 0.1, position: pos });
+      series.push({ date: d, query: "steady query", page: "https://example.test/", clicks: 2, impressions: 10, ctr: 0.2, position: 3 });
+    }
+    g.data[SITE] = series;
+    const { webhook } = await repo.createWebhook(h.db, s.workspace.id, { url: "http://127.0.0.1:9/hook", events: ["notification.rank"], allowPrivateNetwork: true }, KEY);
+
+    // tick() covers every workspace in this shared test database; only this workspace's proposals are checked.
+    const ownProposals = async () => { const ids = await tick(h.db); return (await repo.listActions(h.db, s.workspace.id, {})).filter((a) => ids.includes(a.id)); };
+    const mine = await ownProposals();
+    expect(mine.map((a) => [a.actionType, a.status, a.trigger])).toEqual([["gsc.sync", "queued", "schedule"]]);
+    expect(mine[0]!.input).toMatchObject({ connectionId: id, endDate: end, startDate: addDays(end, -27) });
+    expect(await ownProposals()).toEqual([]); // in flight: not proposed twice
+    await drain();
+    const done = await repo.getAction(h.db, s.workspace.id, mine[0]!.id);
+    expect(done).toMatchObject({ status: "succeeded", result: { rows: 28, rankDrops: 1 } });
+    const notes = (await repo.listNotifications(h.db, s.workspace.id)).filter((n) => n.kind === "rank");
+    expect(notes).toHaveLength(1);
+    expect(notes[0]).toMatchObject({ severity: "medium", title: "1 query dropped in Google for example.test", link: `/app/rankings?website=${site.id}` });
+    expect(notes[0]!.body).toContain('"seo audit tool": 4.0 → 12.0');
+    const deliveries = await h.db.select().from(repo.schema.webhookDeliveries).where(eq(repo.schema.webhookDeliveries.webhookId, webhook.id));
+    expect(deliveries.map((d) => d.event)).toEqual(["notification.rank"]);
+
+    // Synced recently: the next tick proposes nothing for this connection, and a re-check does not notify twice.
+    expect(await ownProposals()).toEqual([]);
+    expect(await checkRankMovements(h.db, s.workspace.id, site.id)).toMatchObject({ notified: false, reason: "Already notified for this week" });
+  });
+
   it("pages through Search Analytics politely and stores every row with its numbers, through the policy gate and queue", async () => {
     const { s, site, id } = await connected();
     g.data[SITE] = [...rows(5), ...rows(2, day(40))];
@@ -191,7 +225,8 @@ describe("Search Console sync (gsc.sync)", () => {
     await drain();
     const done = await repo.getAction(h.db, s.workspace.id, a.id);
     expect(done?.status).toBe("succeeded");
-    expect(done?.result).toMatchObject({ rows: 5, requests: 3, siteUrl: SITE, truncated: false });
+    // One day of data cannot be compared week over week, so the rank check ran and found nothing.
+    expect(done?.result).toMatchObject({ rows: 5, requests: 3, siteUrl: SITE, truncated: false, rankDrops: 0 });
 
     const reqs = g.log.apiRequests.slice(from).filter((r) => r.path.endsWith("/searchAnalytics/query"));
     expect(reqs.map((r) => (r.body as { startRow: number }).startRow)).toEqual([0, 2, 4]);

@@ -28,6 +28,7 @@
     "@sitesense/integrations": "workspace:*",
     "@sitesense/keyword-brain": "workspace:*",
     "@sitesense/policies": "workspace:*",
+    "@sitesense/rank-sense": "workspace:*",
     "@sitesense/site-audit": "workspace:*",
     "@types/node": "^26.6.12",
     "@types/pg": "^8.23.1",

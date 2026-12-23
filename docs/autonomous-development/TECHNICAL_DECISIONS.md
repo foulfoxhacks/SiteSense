@@ -80,3 +80,10 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - SQL aggregates rows per query and page (sum of clicks, impressions, and position x impressions). The pure package `@sitesense/keyword-brain` derives everything else. CTR is recomputed from sums, and position is impression-weighted. Averaging stored CTRs or positions would weigh a day with 1 impression like a day with 1,000.
 - The period ends on the latest stored day. A comparison is shown only when the previous period is fully covered by synced data, so missing data is never shown as a drop or as "new".
 - The report loader is a subpath export (`@sitesense/keyword-brain/report`), so the analysis package stays free of database code and is unit-tested on plain rows.
+
+## TD-15: RankSense uses Search Console positions only, with one notification per website and week (2026-12-23)
+
+- Positions come only from stored Search Console rows. Scraping search results would break Google's terms and is not lawful-by-default, so it is not done.
+- A week is judged only when both weeks are fully synced and a query has 20 or more impressions in each. Missing data never reads as a drop.
+- After a successful `gsc.sync`, one notification is sent per website and week. It is deduplicated by `rank:<websiteId>:<last day>` over all time, not just notify()'s one-day window, so daily re-syncs of the same week do not repeat it. A failing check is logged and does not fail the sync, because a retry would fetch everything again.
+- The daily sync is proposed by the scheduler tick and governed by policy. The new default rule for new workspaces is added to existing ones by a data-only migration (`0009_gsc_sync_policy.sql`, hand-written; its snapshot copies 0008). The migration skips any workspace that already has a `gsc.sync` rule, so an admin's choice is kept.

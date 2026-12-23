@@ -141,3 +141,14 @@ export async function gscDailyTotals(db: Db, workspaceId: string, websiteId: str
     .where(and(eq(r.workspaceId, workspaceId), eq(r.websiteId, websiteId), gte(r.date, from), lte(r.date, to)))
     .groupBy(r.date).orderBy(asc(r.date));
 }
+
+/** Observed totals per day and query (summed over pages) for a website, for RankSense. */
+export async function gscQueryDaily(db: Db, workspaceId: string, websiteId: string, from: string, to: string, query?: string) {
+  const r = t.gscRows;
+  return db.select({
+    date: r.date, query: r.query, clicks: sql<number>`sum(${r.clicks})::int`, impressions: sql<number>`sum(${r.impressions})::int`,
+    positionImpressions: sql<number>`sum(${r.position} * ${r.impressions})::float8`,
+  }).from(r)
+    .where(and(eq(r.workspaceId, workspaceId), eq(r.websiteId, websiteId), gte(r.date, from), lte(r.date, to), query !== undefined ? eq(r.query, query) : undefined))
+    .groupBy(r.date, r.query).orderBy(asc(r.date), asc(r.query));
+}

@@ -59,6 +59,9 @@ Search Console does not report every query: it leaves out anonymized queries, so
 
 ## Not built yet
 
-- Scheduled daily syncs (planned with RankSense).
 - URL Inspection, the Sitemaps API, and other search types (image, video, news, Discover).
-- Showing the data: KeywordBrain and RankSense build on these rows.
+- Showing the data: KeywordBrain ([keywords.md](keywords.md)) and RankSense ([rankings.md](rankings.md)) build on these rows.
+
+## Daily sync
+
+The scheduler proposes a `gsc.sync` of the last 28 days of final data for each connected Search Console connection with a property, when its last sync started more than 20 hours ago and none is in flight. Days already stored are fetched again, so Google's late corrections are kept. The default policy rule "Scheduled Search Console syncs (read-only)" (`gsc.sync`, allow, low risk) lets it run without approval. Workspaces created before this rule existed get it from migration `0009_gsc_sync_policy`, unless an admin had already set a rule for `gsc.sync`. Change or delete the rule on the Policies page to require approval or to stop scheduled syncs.

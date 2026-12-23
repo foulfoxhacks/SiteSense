@@ -17,7 +17,7 @@
 
 These modules from the blueprint are not implemented. No UI, API or CLI command claims they are:
 
-- LinkPilot, ContentForge, AnswerSense and RankSense. (KeywordBrain is partial: see [keywords.md](keywords.md).) (CompetitorGraph is partial: see [competitors.md](competitors.md).)
+- LinkPilot, ContentForge and AnswerSense. (RankSense is partial: see [rankings.md](rankings.md).) (KeywordBrain is partial: see [keywords.md](keywords.md).) (CompetitorGraph is partial: see [competitors.md](competitors.md).)
 - All social modules, including TrendScout and PublishPilot for 14 platforms.
 - Developer and community growth.
 - ConversionPilot, Bing Webmaster Tools, Google Analytics and the Digital Twin. Search Console is built but verified only against a mock: see [search-console.md](search-console.md).

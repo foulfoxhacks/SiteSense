@@ -35,6 +35,9 @@ importers:
       '@sitesense/policies':
         specifier: workspace:*
         version: link:packages/policies
+      '@sitesense/rank-sense':
+        specifier: workspace:*
+        version: link:packages/rank-sense
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:packages/site-audit
@@ -119,6 +122,9 @@ importers:
       '@sitesense/policies':
         specifier: workspace:*
         version: link:../../packages/policies
+      '@sitesense/rank-sense':
+        specifier: workspace:*
+        version: link:../../packages/rank-sense
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:../../packages/site-audit
@@ -195,6 +201,9 @@ importers:
       '@sitesense/policies':
         specifier: workspace:*
         version: link:../policies
+      '@sitesense/rank-sense':
+        specifier: workspace:*
+        version: link:../rank-sense
       '@sitesense/site-audit':
         specifier: workspace:*
         version: link:../site-audit
@@ -284,6 +293,8 @@ importers:
         version: link:../database
 
   packages/policies: {}
+
+  packages/rank-sense: {}
 
   packages/site-audit:
     dependencies:

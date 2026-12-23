@@ -8,6 +8,7 @@ import type { Db } from "@sitesense/database";
 import { evaluate, principalHas, type Principal } from "@sitesense/policies";
 import { assertTransition, canTransition, type ActionStatus } from "./lifecycle";
 import { OPERATIONS, type Operation } from "./operations";
+import { scheduleSearchConsoleSyncs } from "./rank-ops";
 
 export interface ProposeInput {
   workspaceId: string;
@@ -224,6 +225,8 @@ export async function tick(db: Db) {
       const a = await propose(db, { workspaceId: ws.id, projectId: site.projectId, operation: "crawl.website", input: { websiteId: site.id }, trigger: "schedule", principal: { kind: "agent", id: "observation-agent", agentType: "observation" } });
       proposals.push(a.id);
     }
+    proposals.push(...await scheduleSearchConsoleSyncs(db, ws.id, inFlight, async (input) =>
+      (await propose(db, { workspaceId: ws.id, operation: "gsc.sync", input, trigger: "schedule", principal: { kind: "agent", id: "observation-agent", agentType: "observation" } })).id));
   }
   return proposals;
 }

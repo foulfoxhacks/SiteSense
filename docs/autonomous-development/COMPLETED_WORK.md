@@ -2,6 +2,28 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 16 (2026-12-23): RankSense from Search Console positions (Phase B item 13)
+
+- New pure package `@sitesense/rank-sense`: `positionHistory`, `movementWindows` and `detectMovements`.
+  - Movements are week over week, impression-weighted, with a threshold of 3 places and at least 20 impressions in each week.
+- `packages/autopilot/src/rank-ops.ts`:
+  - `checkRankMovements` requires two fully synced weeks. When queries dropped, it sends one `rank` notification per website and week through `notify()`, which reaches webhooks and email. The dedupe key `rank:<website>:<day>` is checked over all time with the new `repo.notificationExists`.
+  - `scheduleSearchConsoleSyncs` is called from `tick()`. It proposes a daily 28-day `gsc.sync` per connected property when the last sync started more than 20 hours ago and none is in flight.
+- `gsc.sync` runs the rank check after a successful sync and returns `rankDrops`. A failing check is logged and does not fail the sync.
+- Policy:
+  - new workspaces get the default rule `gsc.sync` allow low;
+  - data migration `0009_gsc_sync_policy.sql` adds it to existing workspaces and keeps an admin's own rule.
+- Webhook event choice "Search Console position drops" (`notification.rank`).
+- `repo.gscQueryDaily`.
+- UI: Intelligence → Rankings: drops and gains with impressions, per-query daily history, and an empty state that links to Search Console.
+- Docs: docs/rankings.md; search-console.md "Daily sync"; capabilities (app and matrix).
+- Tests:
+  - `packages/rank-sense/test` (4);
+  - `tests/rank-sense.test.ts` (3): notification and webhook delivery, dedupe past one day, coverage, gains and small moves, migration;
+  - `tests/search-console.test.ts`: scheduled tick → policy → queue → sync against the mock → notification → webhook delivery, with no double proposal.
+- Bug found by mutation: ignoring the previous week's impressions was not caught at first. A "thin baseline" case was added and now catches it.
+- Browser check of the built app with locally seeded rows: drops table, history link, 320 px with no overflow, fields labelled.
+
 ## Cycle 15 (2026-12-23): KeywordBrain from Search Console rows (Phase B item 11)
 
 - New pure package `@sitesense/keyword-brain`:

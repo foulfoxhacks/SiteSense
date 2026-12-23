@@ -12,6 +12,10 @@ import {
   GSC_PROVIDER, querySearchAnalytics, searchConsoleAccessToken, searchConsoleSettings, SearchConsoleError, type AnalyticsRow,
 } from "@sitesense/integrations";
 import type { Operation, OpContext } from "./operations";
+import { checkRankMovements } from "./rank-ops";
+import { createLogger } from "@sitesense/core";
+
+const log = createLogger({ component: "gsc-sync" });
 
 const uuidRe = /^[0-9a-f-]{36}$/i;
 const dateRe = /^\d{4}-\d{2}-\d{2}$/;
@@ -66,7 +70,7 @@ function providerContext(ctx: OpContext) {
   return { db: ctx.db, workspaceId: ctx.workspaceId, secretKey };
 }
 
-export const syncSearchConsole: Operation<SyncInput, { syncId: string; rows: number; requests: number; siteUrl: string; truncated: boolean }> = {
+export const syncSearchConsole: Operation<SyncInput, { syncId: string; rows: number; requests: number; siteUrl: string; truncated: boolean; rankDrops: number | null }> = {
   type: "gsc.sync",
   agent: "search-data-agent",
   mutates: false, // reads Google's data; changes only SiteSense's own records
@@ -123,7 +127,13 @@ export const syncSearchConsole: Operation<SyncInput, { syncId: string; rows: num
       await repo.consumeBudget(db, workspaceId, "api_calls", requests);
       await repo.finishGscSync(db, workspaceId, sync.id, { status: "succeeded", rows, requests });
       await repo.recordIntegrationUse(db, workspaceId, row.id, { ok: true });
-      return { syncId: sync.id, rows, requests, siteUrl: settings.siteUrl, truncated };
+      // Rank drop notifications must not turn a stored sync into a failure (a retry would refetch everything).
+      let rankDrops: number | null = null;
+      if (settings.websiteId) {
+        try { rankDrops = (await checkRankMovements(db, workspaceId, settings.websiteId)).drops.length; }
+        catch (e) { log.warn("rank.check-failed", { error: (e as Error).message, websiteId: settings.websiteId }); }
+      }
+      return { syncId: sync.id, rows, requests, siteUrl: settings.siteUrl, truncated, rankDrops };
     } catch (e) {
       const msg = (e as Error).message;
       await repo.consumeBudget(db, workspaceId, "api_calls", requests);

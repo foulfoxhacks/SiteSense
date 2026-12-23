@@ -63,3 +63,4 @@ Checks that held in cycle 2:
 - Every new repository function filters on workspace, except the global worker and lease tables.
 - The migration adds no secrets.
 - No credentials are written to logs; worker ids contain only hostname and PID.
+| S-18 | RankSense and the scheduled Search Console sync: autonomous external API calls, notification content from third-party data. | low | **mitigated** in cycle 16: the scheduled sync is read-only, governed by a policy rule admins can change, rate-limited per connection (24/day) and budgeted (`api_calls`). Notifications hold query text from Search Console. Their text is rendered by React (escaped) and sent as JSON to webhooks. Rows are workspace-scoped, and the isolation tests cover them. |

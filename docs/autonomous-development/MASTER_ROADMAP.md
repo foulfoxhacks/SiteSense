@@ -24,7 +24,7 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 10. Done (verified against a mock; real Google verification needs an OAuth client): Search Console integration: OAuth 2.0 + PKCE provider with encrypted refresh tokens, refresh, revoke and health; `gsc.sync` on the fabric with pacing, request cap and a per-connection rate quota; rows stored with provenance observed / Google Search Console (cycle 14).
 11. Done (verified against a mock; real Google verification needs an OAuth client): KeywordBrain from stored Search Console rows: per-query and per-page metrics with impression-weighted position, period comparison only over fully synced periods, striking distance, competing pages; no invented volumes (cycle 15).
 12. Done: CompetitorGraph and backlink discovery from crawlable public data only: polite competitor crawls, page inventory, topic overlap counted in pages, links to your site observed in SiteSense's own crawls with provenance and lost tracking (cycle 13).
-13. RankSense, only with a lawful data source (Search Console positions; no SERP scraping).
+13. Done (verified against a mock; real Google verification needs an OAuth client): RankSense from stored Search Console positions (no SERP scraping): daily position history, week-over-week drops and gains with impression floors and full-coverage rule, one drop notification per website and week through notify/webhook/email, daily scheduled `gsc.sync` with a default policy rule and migration 0009 for existing workspaces (cycle 16).
 
 ## Phase C: Growth capabilities
 

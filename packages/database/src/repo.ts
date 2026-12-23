@@ -35,6 +35,7 @@ export async function bootstrap(db: Db, input: { organization: string; workspace
     await tx.insert(t.policyRules).values([
       { workspaceId: workspace!.id, actionType: "crawl.*", effect: "allow", maxRisk: "low", description: "Scheduled crawls of connected websites" },
       { workspaceId: workspace!.id, actionType: "audit.*", effect: "allow", maxRisk: "low", description: "Deterministic audits and analysis" },
+      { workspaceId: workspace!.id, actionType: "gsc.sync", effect: "allow", maxRisk: "low", description: "Scheduled Search Console syncs (read-only)" },
     ]);
     await tx.insert(t.auditEvents).values({ workspaceId: workspace!.id, actorKind: "system", actorId: "bootstrap", action: "workspace.create", target: workspace!.id });
     return { organization: org!, user: user!, workspace: workspace! };
@@ -668,6 +669,12 @@ export async function notify(db: Db, workspaceId: string, n: { kind: string; sev
   const [row] = await db.insert(t.notifications).values({ workspaceId, ...n }).returning();
   await emitEvent(db, workspaceId, `notification.${n.kind}`, { id: row!.id, kind: n.kind, severity: n.severity, title: n.title, body: n.body ?? null, link: n.link ?? null, createdAt: row!.createdAt });
   return row!;
+}
+
+/** Whether a notification with this dedupe key was ever created (notify() itself only looks back one day). */
+export async function notificationExists(db: Db, workspaceId: string, dedupeKey: string) {
+  const [r] = await db.select({ id: t.notifications.id }).from(t.notifications).where(and(eq(t.notifications.workspaceId, workspaceId), eq(t.notifications.dedupeKey, dedupeKey))).limit(1);
+  return !!r;
 }
 
 export async function listNotifications(db: Db, workspaceId: string, limit = 30) {
