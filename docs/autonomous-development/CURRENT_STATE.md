@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 370/370 pass without Chromium (8 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 27) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 373/373 pass without Chromium (5 rendering tests skipped) (cycle 27) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 371/371 pass without Chromium (11 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 28) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 377/377 pass without Chromium (5 rendering tests skipped) (cycle 28) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Schema upgrades from every earlier version, with data | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
 | Concurrent migrations (six connections, one database) | passed on PostgreSQL 17.12 after a fix (cycle 27) | `tests/pg-verification.test.ts` |
 | Backup → restore → compare every table (counts and row hashes) | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
@@ -18,7 +18,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 | Email delivery in the running app | passed | Settings → Email → Check connection and Send test, received by a local SMTP sink |
 | Docker image + compose stack | passed in CI | GitHub Actions `container` job |
 | systemd units | **not run** | no systemd host |
-| Worker crash recovery on PostgreSQL | passed | worker killed mid-crawl, job reclaimed after the lease expired, action succeeded on attempt 2 |
+| Worker crash recovery on PostgreSQL | passed | worker killed mid-crawl, job reclaimed after the lease expired, action succeeded on attempt 2; automated since cycle 28 (`tests/fabric-processes.test.ts`, SIGKILL mid-job) |
+| Several worker processes under contention | passed on PostgreSQL 17.12 (cycle 28) | `tests/fabric-processes.test.ts`: 4 processes, 230 jobs, each side effect exactly once, concurrency limits held, stalled workers fenced |
 
 ## What works
 

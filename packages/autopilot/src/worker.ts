@@ -19,7 +19,17 @@ import { previewRemediationJob, REMEDIATION_PREVIEW_JOB } from "./twin";
 import { previewLimits, sweepTwins, twinsDir } from "@sitesense/adapters";
 import { ensurePluginsLoaded } from "@sitesense/plugins";
 
-export interface JobContext { signal: AbortSignal; heartbeat: () => Promise<void> }
+export interface JobContext {
+  signal: AbortSignal;
+  heartbeat: () => Promise<void>;
+  /**
+   * Runs `fn` in a transaction only while this worker still holds the job's lease (repo.withJobLease).
+   * Use it for database side effects that must not be committed by a worker whose lease lapsed:
+   * when the lease is gone nothing is written and the job ends as "lease-lost" without a retry
+   * being recorded by this worker.
+   */
+  fenced: <T>(fn: (tx: Db) => Promise<T>) => Promise<T>;
+}
 export type JobHandler = (db: Db, job: repo.ClaimedJob, ctx: JobContext) => Promise<unknown>;
 
 /** Every job type a worker executes. A worker claims only these types. */
@@ -112,7 +122,15 @@ export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal
   try {
     const handler = JOB_HANDLERS[job.type];
     if (!handler) throw new Error(`Unknown job type ${job.type}`);
-    const result = await handler(db, job, { signal: ac.signal, heartbeat: beat });
+    const fenced = async <T,>(fn: (tx: Db) => Promise<T>): Promise<T> => {
+      try {
+        return await repo.withJobLease(db, job.id, workerId, leaseMs, fn);
+      } catch (e) {
+        if (e instanceof repo.LeaseLostError) abort("lease-lost");
+        throw e;
+      }
+    };
+    const result = await handler(db, job, { signal: ac.signal, heartbeat: beat, fenced });
     if (ac.signal.aborted) throw ac.signal.reason;
     const held = await repo.completeJob(db, job.id, workerId, result ?? null);
     if (!held) log.warn("job.result-discarded", { jobId: job.id, reason: "lease lost before completion" });

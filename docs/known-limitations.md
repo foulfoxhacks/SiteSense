@@ -4,7 +4,7 @@
 
 - **JavaScript rendering is optional and partial.** It is off by default, needs Chromium on the server, and renders only the first pages of each crawl (see [rendering.md](rendering.md)). Pages past that cap, and competitor pages, are audited as served.
 - **Performance checks are indicators, not measurements.** The checks are document size, render-blocking tags and the fetch time of one request. No Lighthouse, Core Web Vitals or field data.
-- **PostgreSQL is verified locally only.** The full test suite and a multi-worker end-to-end run (including a worker crash) pass on PostgreSQL 17.12 on the development machine. No managed or remote PostgreSQL service, or other major version, has been tested.
+- **PostgreSQL is verified locally and in CI only.** The full test suite passes on PostgreSQL 17.12 on the development machine and on PostgreSQL 16 and 17 in CI, including upgrades from every earlier schema version and tests with several real worker processes (contention, a worker killed mid-job, a stalled worker). No managed or remote PostgreSQL service has been tested.
 - **Crash takeover waits for the lease.** When a worker dies, its job moves to another worker after the lease expires (60 s by default).
 - **Embedded database is single-process.** With PGlite, only one SiteSense process can use the data directory, and the worker runs inside the web app. Use PostgreSQL for separate or multiple workers.
 - **Audit titles are stored at crawl time.** Wording changes to checks show up only after the next crawl or re-analysis.

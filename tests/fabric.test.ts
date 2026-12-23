@@ -47,6 +47,39 @@ describe("leases and fencing", () => {
     expect(done).toMatchObject({ status: "succeeded", result: { by: "fast" } });
   });
 
+  it("withJobLease writes only while the lease is held and unexpired, and renews it", async () => {
+    const type = `t.fenced.${uniq()}`;
+    const j = await repo.enqueueJob(h.db, ws, type, {});
+    expect((await repo.claimJob(h.db, "holder", 200, [type]))?.id).toBe(j.id);
+    // Held: the write runs and the lease is extended to at least now + leaseMs.
+    const v = await repo.withJobLease(h.db, j.id, "holder", 60_000, async (tx) => (await repo.getJob(tx, ws, j.id))!.lockedBy);
+    expect(v).toBe("holder");
+    expect((await repo.getJob(h.db, ws, j.id))!.lockedUntil!.getTime()).toBeGreaterThan(Date.now() + 50_000);
+    // Another worker id never passes the fence, and nothing in fn runs.
+    let ran = false;
+    await expect(repo.withJobLease(h.db, j.id, "intruder", 1000, async () => { ran = true; })).rejects.toBeInstanceOf(repo.LeaseLostError);
+    expect(ran).toBe(false);
+    // A failing fn rolls back its writes and does not renew.
+    await expect(repo.withJobLease(h.db, j.id, "holder", 1000, async (tx) => {
+      await repo.notify(tx, ws, { kind: "t", severity: "info", title: `fenced-${j.id}` });
+      throw new Error("boom");
+    })).rejects.toThrow("boom");
+    expect((await repo.listNotifications(h.db, ws)).some((n) => n.title === `fenced-${j.id}`)).toBe(false);
+
+    // An expired lease is refused even before anyone reclaims the job.
+    const k = await repo.enqueueJob(h.db, ws, type, {});
+    expect((await repo.claimJob(h.db, "sleepy", 1, [type]))?.id).toBe(k.id);
+    await sleep(20);
+    await expect(repo.withJobLease(h.db, k.id, "sleepy", 1000, async () => { ran = true; })).rejects.toBeInstanceOf(repo.LeaseLostError);
+    // After a reclaim the new holder passes and the old one keeps failing; a finished job passes for nobody.
+    expect((await repo.claimJob(h.db, "next", 60_000, [type]))?.id).toBe(k.id);
+    await expect(repo.withJobLease(h.db, k.id, "sleepy", 1000, async () => { ran = true; })).rejects.toBeInstanceOf(repo.LeaseLostError);
+    expect(ran).toBe(false);
+    expect(await repo.withJobLease(h.db, k.id, "next", 1000, async () => "ok")).toBe("ok");
+    expect(await repo.completeJob(h.db, k.id, "next", null)).toBe(true);
+    await expect(repo.withJobLease(h.db, k.id, "next", 1000, async () => "late")).rejects.toBeInstanceOf(repo.LeaseLostError);
+  });
+
   it("dead-letters a job whose lease expired on its final attempt instead of retrying forever", async () => {
     const type = `t.reap.${uniq()}`;
     const j = await repo.enqueueJob(h.db, ws, type, {}, { maxAttempts: 1 });

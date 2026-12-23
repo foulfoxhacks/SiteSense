@@ -47,8 +47,8 @@ Continues from the Phase D state without rewriting working systems. Verification
 
 - **E1 Production verification** (in progress):
   1. Done (cycle 27): real PostgreSQL: upgrades from every earlier schema version with data, migration rollback, concurrent migrations (defect found and fixed), backup/restore integrity of every table, damaged-file restores.
-  2. Multiple worker processes under contention against one PostgreSQL (leases, fencing, idempotency and concurrency keys; each side effect exactly once).
-  3. Queue recovery after hard termination of a worker mid-job.
+  2. Done (cycle 28): multiple worker processes under contention against one PostgreSQL (leases, fencing, idempotency and concurrency keys; each side effect exactly once); new fenced-write primitive.
+  3. Done (cycle 28): queue recovery after hard termination of a worker mid-job, and a stalled worker refused after a reclaim.
   4. Docker image with JavaScript rendering, built and smoke-tested in CI.
   5. systemd units verified with `systemd-analyze verify`.
   6. MCP server driven by the official client from separate processes (stdio and HTTP).

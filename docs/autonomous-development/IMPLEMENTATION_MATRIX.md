@@ -19,9 +19,9 @@ Code existing is not completion.
 | DuplicateSense | tested | `packages/duplicate-sense/test` |
 | AutoPilot policy + lifecycle | integration verified | `tests/autopilot.test.ts`; e2e on PostgreSQL |
 | Growth Memory | tested | three-failure withdrawal test |
-| Execution Fabric: queue, leases, fencing, retries, dead letters | integration verified | `tests/fabric.test.ts` on PGlite and PostgreSQL 17; crash test with real processes |
-| Execution Fabric: idempotency keys | tested | fabric + autopilot tests |
-| Execution Fabric: concurrency keys | integration verified | fabric test; e2e "no two crawls of one website overlapped" |
+| Execution Fabric: queue, leases, fencing, retries, dead letters | integration verified | `tests/fabric.test.ts` on PGlite and PostgreSQL 17; `tests/fabric-processes.test.ts` (cycle 28) with real worker processes on PostgreSQL: contention (4 processes, 230 jobs, exactly-once side effects), SIGKILL mid-job, stalled workers fenced; fenced writes (`withJobLease`, `ctx.fenced`) |
+| Execution Fabric: idempotency keys | integration verified | fabric + autopilot tests; 4 connection pools enqueuing the same 230 keys at once create 230 jobs (cycle 28) |
+| Execution Fabric: concurrency keys | integration verified | fabric test; e2e "no two crawls of one website overlapped"; limit 1 and limit 2 groups across 4 worker processes, measured on the database clock (cycle 28) |
 | Execution Fabric: cooperative cancellation | tested | autopilot test cancels a running crawl; UI "Stop" control has not been clicked in a browser |
 | Execution Fabric: worker registry + scheduler lease | integration verified | registry showed killed workers as lost; lease tests |
 | Execution Fabric: per-provider quotas | implemented, verified | `tests/quotas.test.ts`: one worker, 16 concurrent claimers on 4 PostgreSQL connections, window reset, retries count, with concurrency keys, a claim in flight on another connection (fails if the claim lock is removed); webhook and email deliveries carry per-connection quotas |

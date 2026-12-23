@@ -1,6 +1,6 @@
 # Next actions
 
-Phase E1 (production verification), in order: multi-process workers under contention and hard-kill recovery (cycle 28), the Docker rendering image in CI and systemd unit verification, MCP from separate processes, email against a local SMTP sink. Then E2 (plugin isolation).
+Phase E1 (production verification), in order: the Docker rendering image in CI and systemd unit verification (cycle 29), MCP from separate processes, email against a local SMTP sink. Then E2 (plugin isolation) and E3 (move handlers' bookkeeping onto `ctx.fenced`, known issue 34).
 
 
 Phase D (cycles 23 to 26) is done. Candidates without credentials:

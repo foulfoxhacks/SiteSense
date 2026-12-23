@@ -2,6 +2,17 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 28 (2026-12-23): worker processes under contention and hard termination (Phase E1)
+
+- **New `tests/fabric-processes.test.ts`** (3 tests, PostgreSQL only) with **separate worker processes** (`tests/fixtures/fabric-worker.ts`: the production `runWorker` loop plus test job types that record their side effects in a table, times from the database server's clock):
+  - **Contention**: 4 worker processes; 230 jobs, each enqueued by 4 connection pools at once with the same idempotency key (230 jobs created, not 920), 40 of them in four concurrency groups with limit 1 and 20 in a group with limit 2. Every job ran once (attempts 1), committed its side effect exactly once, and its stored result names the committing worker; work spread over at least 3 processes; limit-1 groups never overlapped and the limit-2 group never exceeded 2; exactly one process held the scheduler lease; all four registered as running.
+  - **Hard termination**: a worker is killed with SIGKILL (TerminateProcess on Windows) while it holds a job and heartbeats. The dead worker still holds the lease; once it expires another process reclaims the job (attempt 2), which commits exactly once; 30 jobs queued behind it all commit exactly once; nothing is left unfinished.
+  - **Stalled worker**: two workers block their event loop past the lease (no heartbeats). Two healthy processes reclaim the jobs and hold them; then the stalled workers resume. The fenced write is refused (`job.lease-lost`), the plain completion is refused (`job.result-discarded`), the stalled workers record no failure or retry, and the jobs finish with the healthy workers' results and a single side effect.
+- **New fenced-write primitive**: `withJobLease(db, jobId, workerId, leaseMs, fn)` in `@sitesense/database` and `ctx.fenced(fn)` for job handlers: `fn` runs in a transaction that locks the job row and requires an unexpired lease held by this worker; the lease is renewed in the same transaction; otherwise nothing runs, `LeaseLostError` is thrown and the job ends as lease-lost without this worker recording a retry. Unit test in `tests/fabric.test.ts` on both drivers (holder, intruder, failing `fn` rolled back, expired lease, after reclaim, after completion).
+- **Mutation checks**, each caught: fence check in `withJobLease` removed; completion fenced on status only (not on the holder; caught only after the stalled-worker test was changed to resume while the new holder still runs, the first version let the healthy worker finish first); concurrency limit ignored in claims; claim advisory lock and row lock both removed.
+- **Test flaw found and fixed**: the first version timed handlers with JavaScript clocks; on Windows separate processes' clocks can disagree by milliseconds, which once showed a false overlap in a limit-1 group (not reproducible in 23 later runs). Times now come from `clock_timestamp()` on the database server.
+- Docs: architecture.md (fenced writes, at-least-once execution), known-limitations.md.
+
 ## Cycle 27 (2026-12-23): PostgreSQL production verification (Phase E1)
 
 - **New `tests/pg-verification.test.ts`** (21 tests; 20 on both drivers, 1 PostgreSQL-only), run against embedded PostgreSQL 17.12 locally and PostgreSQL 16 and 17 in CI:

@@ -176,6 +176,13 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - **Plugins run in-process with full privileges.** A sandbox (worker threads, vm, isolates) was rejected for this version: node's `vm` is not a security boundary, and a real isolate would need a capability API for every registry. The documentation says so plainly, and the server logs the warning at load. What is enforced is containment of mistakes, not of malice: check ids are namespaced (`plugin.<name>.<check>`) so they cannot impersonate built-in checks; built-in adapters and providers cannot be replaced; a failing setup undoes its registrations; a throwing or malformed check is skipped and recorded; the entry file must be inside the plugin's folder.
 - **Registries live on `globalThis`** (`Symbol.for` keys). Next.js can bundle a package once per route, and a module-level array would then be invisible to other routes. Found during the live check, along with a bundler rewriting the plugin `import()`, which is fixed with `webpackIgnore`/`turbopackIgnore` hints.
 
+## TD-27: Fenced writes for job side effects (2026-12-23)
+
+- Fencing was on the completion only (`complete`/`fail`/`cancel` check `locked_by` and `running`). A handler's own database writes were not fenced, so a worker that stalled past its lease could still write after another worker reclaimed the job.
+- `withJobLease` locks the job row (`FOR UPDATE`) and requires `locked_by = me`, `status = running` and `locked_until >= now()` before running the caller's writes in that transaction, then renews the lease. Claims use `SKIP LOCKED`, so a reclaim cannot happen while the fenced write is in progress, and once `locked_by` has moved on the write is refused.
+- The fencing token is the worker id (`hostname-pid`), not a counter. A counter (the attempt number) was considered; it would only matter if one worker id could run two attempts of the same job at once, which `runOnce` (one job at a time per worker) and unique ids for live processes rule out.
+- Execution stays at least once. Exactly-once applies to database effects written through the fence; external effects (HTTP deliveries, posts) rely on idempotency keys, as before.
+
 ## TD-26: Migrations serialized by an advisory lock (2026-12-23)
 
 - Several processes may run `migrate()` at once (web replicas, `SITESENSE_AUTO_MIGRATE=1` workers, `sitesense init`). Each step runs in its own transaction that first takes `pg_advisory_xact_lock(MIGRATION_LOCK)` and then re-checks the ledger, so a migration runs exactly once and the others wait. The ledger's `CREATE TABLE IF NOT EXISTS` runs under the same lock because it is not concurrency-safe in PostgreSQL.

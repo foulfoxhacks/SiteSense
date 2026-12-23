@@ -447,6 +447,34 @@ export async function heartbeatJob(db: Db, id: string, workerId: string, leaseMs
   return { held: Boolean(row), cancelRequested: Boolean(row?.cancelRequested) };
 }
 
+/** Thrown by withJobLease when the worker no longer holds the job (lease expired, reclaimed or finished elsewhere). */
+export class LeaseLostError extends Error {
+  constructor(readonly jobId: string, readonly workerId: string) {
+    super(`Job ${jobId} is no longer held by ${workerId}`);
+    this.name = "LeaseLostError";
+  }
+}
+
+/**
+ * Fenced write: runs `fn` in a transaction that first locks the job row and checks that `workerId`
+ * still holds an unexpired lease on the running job; otherwise nothing runs and LeaseLostError is
+ * thrown. On success the lease is renewed in the same transaction, so the completion that follows
+ * still falls inside it. A worker whose lease lapsed (stalled, paused, partitioned) therefore cannot
+ * commit a side effect after another worker has reclaimed the job: claims skip the locked row and
+ * the check fails once locked_by has moved on.
+ */
+export async function withJobLease<T>(db: Db, id: string, workerId: string, leaseMs: number, fn: (tx: Db) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    const held = await tx.execute(sql`
+      SELECT 1 FROM jobs WHERE id = ${id} AND locked_by = ${workerId} AND status = 'running' AND locked_until >= now()
+      FOR UPDATE`);
+    if (!held.rows.length) throw new LeaseLostError(id, workerId);
+    const value = await fn(tx as unknown as Db);
+    await tx.execute(sql`UPDATE jobs SET locked_until = greatest(locked_until, now() + (${leaseMs} || ' milliseconds')::interval) WHERE id = ${id}`);
+    return value;
+  });
+}
+
 const fenced = (id: string, workerId: string) => and(eq(t.jobs.id, id), eq(t.jobs.lockedBy, workerId), eq(t.jobs.status, "running"));
 
 /** Returns false when this worker no longer holds the job (its result is discarded). */
