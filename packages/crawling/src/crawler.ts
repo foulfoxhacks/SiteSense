@@ -11,13 +11,15 @@ import { normalizeUrl, safeFetch, sameSite, UnsafeUrlError, type SafeFetchHop } 
 import { crawlDelay, isAllowed, parseRobots, type Robots } from "./robots";
 import { parseSitemap } from "./sitemap";
 import { extractPage, type PageExtract } from "./extract";
+import { robotsDirectives } from "./directives";
 
 export const DEFAULT_USER_AGENT = "SiteSenseBot/0.1 (+https://github.com/foulfoxhacks/sitesense)";
 
 export interface FrontierItem {
   url: string;
   depth: number;
-  via: "start" | "link" | "sitemap";
+  /** "reference": named by a canonical or hreflang tag on a crawled page, not linked. */
+  via: "start" | "link" | "sitemap" | "reference";
 }
 
 export interface CrawlCheckpoint {
@@ -287,7 +289,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
             pages.push(page);
             const ex = page.extract;
             if (ex) {
-              const nofollowAll = (ex.metaRobots ?? "").includes("nofollow");
+              const nofollowAll = robotsDirectives(ex.metaRobots, page.headers["x-robots-tag"]).nofollow;
               for (const l of ex.links) {
                 if (!l.url) continue;
                 const internal = sameSite(l.url, start);
@@ -295,6 +297,14 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
                 if (internal && !queued.has(l.url) && item.depth + 1 <= maxDepth) {
                   queued.add(l.url);
                   frontier.push({ url: l.url, depth: item.depth + 1, via: "link" });
+                }
+              }
+              // Canonical and hreflang targets on this site are fetched too, so audits know their state.
+              const refs = [ex.canonicals[0] ? normalizeUrl(ex.canonicals[0], page.finalUrl) : null, ...ex.hreflang.map((h) => h.href || null)];
+              for (const r of refs) {
+                if (r && sameSite(r, start) && !queued.has(r) && item.depth + 1 <= maxDepth) {
+                  queued.add(r);
+                  frontier.push({ url: r, depth: item.depth + 1, via: "reference" });
                 }
               }
             }

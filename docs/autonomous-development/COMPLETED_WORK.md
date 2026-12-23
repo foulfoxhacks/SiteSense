@@ -2,6 +2,20 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 12 (2026-12-23): SiteAudit expansion (Phase B item 9)
+
+- Structured data (`packages/site-audit/src/schema-org.ts`, `schema-vocabulary.ts`): JSON-LD nodes are walked through `@graph`, arrays and nesting. New checks: `schema.context-missing`, `schema.type-case`, `schema.unknown-type` (against a built-in hierarchy of 847 schema.org types, with a "did you mean"), `schema.missing-required` and `schema.missing-recommended` (the properties Google documents for 15 rich result types, each finding linking the Google Search Central page), `schema.invalid-date` (ISO 8601) and `schema.breadcrumb-invalid`. Rules apply to subtypes (Restaurant is a LocalBusiness); FAQ Question/Answer rules apply only inside an FAQPage.
+- Indexability: `canonical.chain`, `canonical.loop`, `canonical.robots-blocked`, `canonical.to-noindex`, `canonical.cross-domain`, `sitemap.canonicalized`; `canonical.non-200` now says when the target redirects and where to.
+- hreflang: codes validated against ISO 639-1, ISO 15924 scripts and ISO 3166-1 alpha-2 (`en-UK` suggests `en-GB`, underscores and three-letter codes are refused); new `hreflang.bad-target`, `hreflang.duplicate-code`, `hreflang.missing-self`, `hreflang.no-x-default`.
+- Bugs found and fixed:
+  - `<meta name="robots" content="none">` was not treated as noindex/nofollow anywhere (audit, crawler nofollow, sitemap export). New `robotsDirectives()` in `@sitesense/crawling` handles `none` and crawler-scoped `X-Robots-Tag` values (`otherbot: noindex` no longer counts for Googlebot); used by the audit, crawler, link storage and the sitemap export.
+  - `canonical.noindex-conflict` and the start-page noindex check ignored the `X-Robots-Tag` header.
+  - Canonical targets were compared without URL normalization, so a canonical differing only in a default port or query order looked like another URL (and the sitemap export dropped such pages).
+  - Canonical and hreflang targets that no page links to were never fetched, so "canonical points to a redirect" could not be seen for them. The crawler now queues same-site canonical and hreflang targets (`via: "reference"`), within the page budget and robots rules.
+- Audit now has 65 distinct checks (was about 46). User docs: docs/audit-checks.md.
+- Tests: `packages/site-audit/test/expansion.test.ts` (10) on a new fixture site `tests/fixtures/audit-site.ts`; `tests/fixtures/site.ts` gained a generic `startRouteSite`. Mutation checks: `none` not treated as noindex → 3 failures; FAQ-only rule scope removed → 1; header scoping removed → 2; self-canonical sitemap URLs flagged → 1.
+- Verified: 142/142 (+1 skipped) PGlite, 143/143 PostgreSQL 17.12; typecheck clean; web build ok.
+
 ## Cycle 11 (2026-12-23): nonce-based Content Security Policy
 
 - `apps/web/proxy.ts` now runs for every page and sets a CSP with a fresh 16-byte nonce on the request (Next.js tags its scripts with it) and the response: `script-src 'self' 'nonce-…' 'strict-dynamic'`, `style-src 'self' 'nonce-…'`, `object-src 'none'`. No `'unsafe-inline'` in production. API routes and `/_next` assets get `default-src 'none'`. Closes SECURITY_REVIEW S-2 and known issue 4.

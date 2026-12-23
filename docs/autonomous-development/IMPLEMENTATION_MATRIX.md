@@ -15,7 +15,7 @@ Code existing is not completion.
 |---|---|---|
 | Scout crawler (HTML) | integration verified | fixture-site tests; CLI and UI crawls; multi-worker e2e |
 | JavaScript rendering | not started | Playwright not wired in |
-| SiteAudit (~45 checks) | tested | `packages/site-audit/test`; used in e2e crawls |
+| SiteAudit (65 checks) | tested | `packages/site-audit/test` (audit + expansion fixture sites); used in e2e crawls. Structured data: JSON-LD only, built-in list of 847 schema.org types, Google required/recommended properties for 15 rich result types |
 | DuplicateSense | tested | `packages/duplicate-sense/test` |
 | AutoPilot policy + lifecycle | integration verified | `tests/autopilot.test.ts`; e2e on PostgreSQL |
 | Growth Memory | tested | three-failure withdrawal test |

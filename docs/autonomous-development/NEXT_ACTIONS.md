@@ -1,12 +1,14 @@
 # Next actions
 
-Phase A is done. In order; each is sized for one development cycle.
+Phase B, in this order; each is sized for one development cycle.
 
-1. **Playwright rendering** (Phase B item 8; CURRENT_TASK.md): needs approval for the Chromium download.
-2. **SiteAudit expansion** (Phase B item 9): schema.org vocabulary checks, more indexability checks. Needs nothing external; can go first if item 1 waits.
-3. **Search Console integration** (Phase B item 10): needs OAuth credentials to verify.
+1. **CompetitorGraph and backlink discovery** (item 12; CURRENT_TASK.md). Local fixture sites only.
+2. **Search Console integration** (item 10): OAuth 2.0 + PKCE provider and a sync operation, verified against a local mock server. Real use needs a Google OAuth client from the user.
+3. **KeywordBrain** (item 11) from stored Search Console rows.
+4. **RankSense** (item 13) from stored Search Console positions, with drop notifications.
+5. **JavaScript rendering with Playwright** (item 8): the Chromium download was approved on 2026-12-23.
 
 Approvals needed from the user (prepared, not blocking):
-- The Chromium download for Playwright.
-- Credentials for Search Console, Bing, GA4 and the Anthropic API (see INTEGRATION_STATUS.md).
-- Sending email to a real mailbox through a real SMTP server is an external action; it has not been done. Email delivery is verified only against a local test sink.
+- A Google Cloud OAuth client (client id/secret) and a verified Search Console property, to verify the Search Console integration against Google.
+- Credentials for Bing, GA4 and the Anthropic API (see INTEGRATION_STATUS.md).
+- Sending email to a real mailbox through a real SMTP server is an external action; it has not been done.

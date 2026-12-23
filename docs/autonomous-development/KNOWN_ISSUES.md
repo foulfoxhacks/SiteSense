@@ -14,3 +14,4 @@
 | 10 | systemd units have never run. | Packaging for non-container installs may have defects. | Open: needs a Linux host with systemd. (The Docker image and compose stack are verified by CI.) |
 | 11 | Webhook and email deliveries are kept indefinitely. | The tables grow slowly. | Open: add retention alongside other housekeeping. |
 | 12 | Email delivery has been tested only against a local SMTP sink. | Interoperability quirks of real servers (unusual AUTH replies, very long multi-line replies) may show up. | Open: needs a real SMTP server, which is the user's call. |
+| 13 | Structured data is checked in JSON-LD only, against a built-in list of 847 schema.org types written from the schema.org hierarchy. | Microdata/RDFa are not checked; a type newer than the list shows as "not a type SiteSense knows" (low severity, never "invalid"). | Accepted; extend the list as needed. |

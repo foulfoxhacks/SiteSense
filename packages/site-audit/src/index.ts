@@ -3,22 +3,16 @@
  * Every finding carries evidence taken from the crawl (status codes, header
  * values, tag contents) and the affected URLs. No LLM is involved.
  */
-import { hasQuery, stripQuery } from "@sitesense/core";
-import { isAllowed, linkDepths, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
+import { hasQuery, normalizeUrl, stripQuery } from "@sitesense/core";
+import { isAllowed, linkDepths, robotsDirectives, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
+import type { Finding, FindingDraft, Severity } from "./types";
+import { checkStructuredData } from "./schema-org";
+import { checkHreflang } from "./locales";
 
-export type Severity = "critical" | "high" | "medium" | "low" | "info";
-
-export interface Finding {
-  checkId: string;
-  category: "indexability" | "links" | "metadata" | "content" | "security" | "performance" | "accessibility" | "international" | "structured-data" | "crawlability";
-  severity: Severity;
-  title: string;
-  /** Stable key so re-runs can match a finding to its previous occurrence. */
-  fingerprint: string;
-  affectedUrls: string[];
-  evidence: Record<string, unknown>;
-  remediation: string;
-}
+export type { Finding, FindingDraft, Severity } from "./types";
+export { checkStructuredData, schemaTypeName } from "./schema-org";
+export { checkHreflang } from "./locales";
+export { SCHEMA_TYPES } from "./schema-vocabulary";
 
 export interface AuditOptions {
   maxDepth?: number;
@@ -30,12 +24,11 @@ export interface AuditOptions {
 }
 
 const SECURITY_HEADERS = ["strict-transport-security", "x-content-type-options", "content-security-policy", "referrer-policy"];
-const BCP47 = /^(x-default|[a-z]{2,3}(-[A-Za-z]{4})?(-([A-Za-z]{2}|\d{3}))?)$/i;
 
 
 export function runAudit(crawl: CrawlResult, opts: AuditOptions = {}): Finding[] {
   const out: Finding[] = [];
-  const add = (f: Omit<Finding, "fingerprint"> & { fingerprint?: string }) =>
+  const add = (f: FindingDraft) =>
     out.push({ ...f, fingerprint: f.fingerprint ?? `${f.checkId}:${[...f.affectedUrls].sort().join("|")}` });
 
   const fetched = crawl.pages.filter((p) => p.status !== null);
@@ -43,8 +36,17 @@ export function runAudit(crawl: CrawlResult, opts: AuditOptions = {}): Finding[]
   const statusOf = new Map<string, number | null>();
   // A link "works" when its redirect chain ends in a success, so key on the final status.
   for (const p of crawl.pages) statusOf.set(p.url, p.finalStatus);
-  const indexable = (p: CrawlPage) =>
-    p.status === 200 && !(p.extract?.metaRobots ?? "").includes("noindex") && !(p.headers["x-robots-tag"] ?? "").includes("noindex");
+  const directives = (p: CrawlPage) => robotsDirectives(p.extract?.metaRobots, p.headers["x-robots-tag"], (opts.userAgent ?? "Googlebot").toLowerCase());
+  const noindex = (p: CrawlPage) => directives(p).noindex;
+  const indexable = (p: CrawlPage) => p.status === 200 && !noindex(p);
+  const pageAt = new Map<string, CrawlPage>();
+  for (const p of crawl.pages) if (!pageAt.has(p.url)) pageAt.set(p.url, p);
+  /** The first canonical of a page as a normalized absolute URL; null when absent or unparsable. */
+  const canonicalOf = (p: CrawlPage): string | null => {
+    const c = p.extract?.canonicals[0];
+    return c ? normalizeUrl(c, p.finalUrl) : null;
+  };
+  const robotsEvidence = (p: CrawlPage) => ({ metaRobots: p.extract?.metaRobots ?? null, xRobotsTag: p.headers["x-robots-tag"] ?? null });
 
   // --- HTTP status ----------------------------------------------------------
   for (const p of fetched) {
@@ -89,20 +91,29 @@ export function runAudit(crawl: CrawlResult, opts: AuditOptions = {}): Finding[]
   // --- Canonicals --------------------------------------------------------------
   for (const p of html) {
     const c = p.extract!.canonicals;
-    if (c.length > 1 && new Set(c).size > 1) add({ checkId: "canonical.conflicting", category: "indexability", severity: "high", title: "Conflicting canonical tags", affectedUrls: [p.url], evidence: { canonicals: c }, remediation: "Keep exactly one rel=canonical." });
+    if (c.length > 1 && new Set(c.map((x) => normalizeUrl(x, p.finalUrl) ?? x)).size > 1) add({ checkId: "canonical.conflicting", category: "indexability", severity: "high", title: "Conflicting canonical tags", affectedUrls: [p.url], evidence: { canonicals: c }, remediation: "Keep exactly one rel=canonical." });
     const first = c[0];
     if (!first) continue;
-    let target: string;
-    try {
-      target = new URL(first, p.finalUrl).toString();
-    } catch {
+    const target = canonicalOf(p);
+    if (!target) {
       add({ checkId: "canonical.invalid", category: "indexability", severity: "high", title: "Unparsable canonical URL", affectedUrls: [p.url], evidence: { canonical: first }, remediation: "Use an absolute, valid URL in rel=canonical." });
       continue;
     }
     if (!/^https?:\/\//i.test(first)) add({ checkId: "canonical.relative", category: "indexability", severity: "low", title: "Relative canonical URL", affectedUrls: [p.url], evidence: { canonical: first }, remediation: "Use absolute canonical URLs to avoid misinterpretation." });
+    if (target === p.finalUrl) continue;
+    const tp = pageAt.get(target);
     const ts = statusOf.get(target);
-    if (ts !== undefined && ts !== null && (ts !== 200 || crawl.pages.find((q) => q.url === target)?.redirectChain.length)) add({ checkId: "canonical.non-200", category: "indexability", severity: "high", title: "Canonical points to a non-200 URL", affectedUrls: [p.url], evidence: { canonical: target, status: ts }, remediation: "Point the canonical at the final, 200-status version of the page." });
-    if ((p.extract!.metaRobots ?? "").includes("noindex") && target !== p.finalUrl) add({ checkId: "canonical.noindex-conflict", category: "indexability", severity: "medium", title: "noindex combined with canonical to another URL", affectedUrls: [p.url], evidence: { canonical: target, robots: p.extract!.metaRobots }, remediation: "Use either noindex or a cross-URL canonical, not both; the signals conflict." });
+    if (tp?.redirectChain.length) add({ checkId: "canonical.non-200", category: "indexability", severity: "high", title: "Canonical points to a redirecting URL", affectedUrls: [p.url], evidence: { canonical: target, status: tp.status, redirectsTo: tp.finalUrl }, remediation: `Point the canonical at the final URL (${tp.finalUrl}).` });
+    else if (ts !== undefined && ts !== null && ts !== 200) add({ checkId: "canonical.non-200", category: "indexability", severity: "high", title: `Canonical points to a URL that returns ${ts}`, affectedUrls: [p.url], evidence: { canonical: target, status: ts }, remediation: "Point the canonical at the final, 200-status version of the page." });
+    else if (tp?.blockedByRobots) add({ checkId: "canonical.robots-blocked", category: "indexability", severity: "high", title: "Canonical points to a URL blocked by robots.txt", affectedUrls: [p.url], evidence: { canonical: target }, remediation: "Search engines cannot fetch the canonical target, so they cannot confirm it. Allow it in robots.txt or point the canonical elsewhere." });
+    else if (tp && tp.status === 200 && noindex(tp)) add({ checkId: "canonical.to-noindex", category: "indexability", severity: "high", title: "Canonical points to a noindex page", affectedUrls: [p.url], evidence: { canonical: target, ...robotsEvidence(tp) }, remediation: "The canonical target asks not to be indexed, so neither page may appear in search. Remove noindex from the target or change the canonical." });
+    else if (tp && tp.status === 200 && tp.extract) {
+      const next = canonicalOf(tp);
+      if (next && next !== tp.finalUrl && next !== p.finalUrl) add({ checkId: "canonical.chain", category: "indexability", severity: "medium", title: "Canonical points to a page that is canonicalized elsewhere", affectedUrls: [p.url], evidence: { canonical: target, targetCanonical: next }, remediation: `Point the canonical directly at ${next}; search engines may not follow canonical chains.` });
+      else if (next === p.finalUrl && p.finalUrl < target) add({ checkId: "canonical.loop", category: "indexability", severity: "high", title: "Two pages name each other as canonical", affectedUrls: [p.url, target], evidence: { pages: [p.finalUrl, target] }, fingerprint: `canonical.loop:${[p.finalUrl, target].sort().join("|")}`, remediation: "Choose one page as canonical and make both pages point to it." });
+    }
+    if (noindex(p)) add({ checkId: "canonical.noindex-conflict", category: "indexability", severity: "medium", title: "noindex combined with canonical to another URL", affectedUrls: [p.url], evidence: { canonical: target, ...robotsEvidence(p) }, remediation: "Use either noindex or a cross-URL canonical, not both; the signals conflict." });
+    if (new URL(target).host !== new URL(p.finalUrl).host) add({ checkId: "canonical.cross-domain", category: "indexability", severity: "info", title: "Canonical points to another host", affectedUrls: [p.url], evidence: { canonical: target }, remediation: "This is right for syndicated copies. If this host should rank, make the canonical point to this host." });
   }
 
   // --- Indexability vs sitemap and robots --------------------------------------
@@ -110,14 +121,18 @@ export function runAudit(crawl: CrawlResult, opts: AuditOptions = {}): Finding[]
   for (const p of crawl.pages) {
     if (!sitemapSet.has(p.url)) continue;
     if (p.blockedByRobots) add({ checkId: "sitemap.robots-blocked", category: "indexability", severity: "high", title: "Sitemap URL blocked by robots.txt", affectedUrls: [p.url], evidence: {}, remediation: "Remove the URL from the sitemap or allow it in robots.txt." });
-    else if (p.status === 200 && !indexable(p)) add({ checkId: "sitemap.noindex", category: "indexability", severity: "high", title: "Sitemap URL is noindex", affectedUrls: [p.url], evidence: { metaRobots: p.extract?.metaRobots, xRobotsTag: p.headers["x-robots-tag"] }, remediation: "Either remove noindex or drop the URL from the sitemap." });
+    else if (p.status === 200 && !indexable(p)) add({ checkId: "sitemap.noindex", category: "indexability", severity: "high", title: "Sitemap URL is noindex", affectedUrls: [p.url], evidence: robotsEvidence(p), remediation: "Either remove noindex or drop the URL from the sitemap." });
     else if (p.redirectChain.length) add({ checkId: "sitemap.redirect", category: "indexability", severity: "medium", title: "Sitemap lists a redirecting URL", affectedUrls: [p.url], evidence: { finalUrl: p.finalUrl }, remediation: "List the final URL in the sitemap." });
+    else if (p.status === 200 && p.extract) {
+      const c = canonicalOf(p);
+      if (c && c !== p.finalUrl) add({ checkId: "sitemap.canonicalized", category: "indexability", severity: "medium", title: "Sitemap lists a page that is canonicalized elsewhere", affectedUrls: [p.url], evidence: { canonical: c }, remediation: `List the canonical URL (${c}) in the sitemap instead, or make this page self-canonical.` });
+    }
   }
   for (const e of crawl.sitemapErrors) add({ checkId: "sitemap.error", category: "indexability", severity: "medium", title: "Sitemap problem", affectedUrls: [crawl.origin], evidence: { error: e }, fingerprint: `sitemap.error:${e}`, remediation: "Fix the sitemap so it is reachable and valid XML per sitemaps.org." });
   if (crawl.robotsStatus !== null && crawl.robotsStatus >= 500) add({ checkId: "robots.unreachable", category: "crawlability", severity: "critical", title: "robots.txt returns a server error", affectedUrls: [`${crawl.origin}/robots.txt`], evidence: { status: crawl.robotsStatus }, remediation: "Search engines treat 5xx robots.txt as disallow-all. Serve a 200 or 404." });
   for (const issue of crawl.robots?.issues ?? []) add({ checkId: "robots.syntax", category: "crawlability", severity: "low", title: "robots.txt syntax issue", affectedUrls: [`${crawl.origin}/robots.txt`], evidence: { issue }, fingerprint: `robots.syntax:${issue}`, remediation: "Correct the directive; unknown lines are ignored by crawlers." });
   if (crawl.robots && !isAllowed(crawl.robots, crawl.startUrl, opts.userAgent ?? "Googlebot")) add({ checkId: "robots.homepage-blocked", category: "crawlability", severity: "critical", title: "robots.txt blocks the start URL for Googlebot", affectedUrls: [crawl.startUrl], evidence: {}, remediation: "Review Disallow rules; the site may be entirely excluded from search." });
-  for (const p of html) if ((p.extract!.metaRobots ?? "").includes("noindex") && p.via === "start") add({ checkId: "indexability.homepage-noindex", category: "indexability", severity: "critical", title: "Start page is noindex", affectedUrls: [p.url], evidence: { metaRobots: p.extract!.metaRobots }, remediation: "Remove noindex unless the site is intentionally hidden." });
+  for (const p of html) if (noindex(p) && p.via === "start") add({ checkId: "indexability.homepage-noindex", category: "indexability", severity: "critical", title: "Start page is noindex", affectedUrls: [p.url], evidence: robotsEvidence(p), remediation: "Remove noindex unless the site is intentionally hidden." });
 
   // --- Links ------------------------------------------------------------------
   const brokenInternal = new Map<string, Set<string>>();
@@ -184,14 +199,33 @@ export function runAudit(crawl: CrawlResult, opts: AuditOptions = {}): Finding[]
     if (!sd.valid) add({ checkId: "schema.invalid-json", category: "structured-data", severity: "high", title: "JSON-LD does not parse", affectedUrls: [p.url], evidence: { error: sd.error, snippet: sd.raw.slice(0, 200) }, fingerprint: `schema.invalid-json:${p.url}:${sd.raw.length}`, remediation: "Fix the JSON syntax; search engines ignore unparsable structured data." });
     else if (sd.error) add({ checkId: "schema.no-type", category: "structured-data", severity: "medium", title: "JSON-LD without @type", affectedUrls: [p.url], evidence: { snippet: sd.raw.slice(0, 200) }, remediation: "Declare a schema.org @type." });
   }
+  for (const p of html) for (const f of checkStructuredData(p.url, p.extract!.structuredData)) add(f);
 
   // --- hreflang ---------------------------------------------------------------
   const hreflangOf = new Map(html.map((p) => [p.finalUrl, p.extract!.hreflang]));
-  for (const p of html) for (const h of p.extract!.hreflang) {
-    if (!BCP47.test(h.lang)) add({ checkId: "hreflang.invalid-code", category: "international", severity: "medium", title: "Invalid hreflang code", affectedUrls: [p.url], evidence: { hreflang: h.lang }, fingerprint: `hreflang.invalid-code:${p.url}:${h.lang}`, remediation: "Use ISO 639-1 language codes with optional ISO 3166-1 region, e.g. en-GB." });
-    const back = hreflangOf.get(h.href);
-    if (back && h.href !== p.finalUrl && !back.some((b) => b.href === p.finalUrl)) add({ checkId: "hreflang.no-return", category: "international", severity: "medium", title: "hreflang without return link", affectedUrls: [p.url], evidence: { alternate: h.href, lang: h.lang }, fingerprint: `hreflang.no-return:${p.url}:${h.href}`, remediation: "Alternates must link back to each other; add the reciprocal hreflang." });
+  const withoutXDefault: string[] = [];
+  for (const p of html) {
+    const tags = p.extract!.hreflang;
+    if (!tags.length) continue;
+    const byLang = new Map<string, Set<string>>();
+    for (const h of tags) {
+      const code = checkHreflang(h.lang);
+      if (!code.ok) add({ checkId: "hreflang.invalid-code", category: "international", severity: "medium", title: `Invalid hreflang code "${h.lang}"`, affectedUrls: [p.url], evidence: { hreflang: h.lang, problem: code.reason, ...(code.suggestion ? { suggestion: code.suggestion } : {}) }, fingerprint: `hreflang.invalid-code:${p.url}:${h.lang}`, remediation: code.suggestion ? `Use "${code.suggestion}". hreflang takes an ISO 639-1 language with an optional ISO 3166-1 alpha-2 region.` : "Use an ISO 639-1 language code with an optional ISO 3166-1 alpha-2 region, for example en-GB, or x-default." });
+      const k = h.lang.toLowerCase();
+      (byLang.get(k) ?? byLang.set(k, new Set()).get(k)!).add(h.href);
+      if (!h.href) continue;
+      const back = hreflangOf.get(h.href);
+      if (back && h.href !== p.finalUrl && !back.some((b) => b.href === p.finalUrl)) add({ checkId: "hreflang.no-return", category: "international", severity: "medium", title: "hreflang without return link", affectedUrls: [p.url], evidence: { alternate: h.href, lang: h.lang }, fingerprint: `hreflang.no-return:${p.url}:${h.href}`, remediation: "Alternates must link back to each other; add the reciprocal hreflang." });
+      const tp = pageAt.get(h.href);
+      if (!tp || h.href === p.finalUrl) continue;
+      const problem = tp.blockedByRobots ? "blocked by robots.txt" : tp.redirectChain.length ? `redirects to ${tp.finalUrl}` : tp.status !== null && tp.status !== 200 ? `returns HTTP ${tp.status}` : tp.status === 200 && noindex(tp) ? "is noindex" : tp.status === 200 && canonicalOf(tp) && canonicalOf(tp) !== tp.finalUrl ? `is canonicalized to ${canonicalOf(tp)}` : null;
+      if (problem) add({ checkId: "hreflang.bad-target", category: "international", severity: "medium", title: "hreflang points to a URL that cannot be indexed", affectedUrls: [p.url], evidence: { alternate: h.href, lang: h.lang, problem }, fingerprint: `hreflang.bad-target:${p.url}:${h.href}`, remediation: "hreflang alternates must be indexable, self-canonical 200 pages. Point it at the final URL of the alternate." });
+    }
+    for (const [lang, hrefs] of byLang) if (hrefs.size > 1) add({ checkId: "hreflang.duplicate-code", category: "international", severity: "medium", title: `hreflang "${lang}" points to ${hrefs.size} different URLs`, affectedUrls: [p.url], evidence: { hreflang: lang, alternates: [...hrefs] }, fingerprint: `hreflang.duplicate-code:${p.url}:${lang}`, remediation: "Each language-region code may name one URL per page set; remove the extra entries." });
+    if (!tags.some((h) => h.href === p.finalUrl)) add({ checkId: "hreflang.missing-self", category: "international", severity: "low", title: "hreflang set does not include the page itself", affectedUrls: [p.url], evidence: { annotations: tags.length }, remediation: "Add an hreflang entry for this page's own language pointing to this URL." });
+    if (!tags.some((h) => h.lang.toLowerCase() === "x-default")) withoutXDefault.push(p.url);
   }
+  if (withoutXDefault.length) add({ checkId: "hreflang.no-x-default", category: "international", severity: "info", title: `${withoutXDefault.length} pages with hreflang have no x-default`, affectedUrls: withoutXDefault, evidence: { pages: withoutXDefault.length }, fingerprint: "hreflang.no-x-default", remediation: "Optional: add hreflang=\"x-default\" for the page shown to users whose language matches none of the alternates." });
 
   const order: Severity[] = ["critical", "high", "medium", "low", "info"];
   return out.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));

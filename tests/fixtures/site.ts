@@ -44,13 +44,19 @@ export function fixtureRoutes(origin: string): Record<string, { status: number; 
   };
 }
 
-export async function startFixtureSite(): Promise<{ origin: string; server: Server; hits: string[]; close: () => Promise<void> }> {
+export type FixtureRoutes = Record<string, { status: number; body?: string; headers?: Record<string, string> }>;
+
+export interface FixtureSite { origin: string; server: Server; hits: string[]; close: () => Promise<void> }
+
+/** Serves `routes(origin)` on 127.0.0.1 with a random port; unknown paths get 404. */
+export async function startRouteSite(routes: (origin: string) => FixtureRoutes): Promise<FixtureSite> {
   const hits: string[] = [];
   let origin = "";
+  let table: FixtureRoutes = {};
   const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0]!;
     hits.push(req.url ?? "/");
-    const route = fixtureRoutes(origin)[path];
+    const route = table[path];
     if (!route) {
       res.writeHead(404, { "content-type": "text/html" }).end("<html><body>Not found</body></html>");
       return;
@@ -59,5 +65,12 @@ export async function startFixtureSite(): Promise<{ origin: string; server: Serv
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  table = routes(origin);
   return { origin, server, hits, close: () => new Promise((r) => server.close(() => r())) };
 }
+
+export function startFixtureSite(): Promise<FixtureSite> {
+  return startRouteSite(fixtureRoutes);
+}
+
+export { layout as fixtureLayout };

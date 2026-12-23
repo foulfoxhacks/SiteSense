@@ -19,8 +19,8 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 
 ## Phase B: Core intelligence (current)
 
-8. JavaScript rendering (Playwright, optional per site, budgeted, SSRF-guarded).
-9. SiteAudit expansion (schema.org vocabulary checks, more indexability checks).
+8. JavaScript rendering (Playwright, optional per site, budgeted, SSRF-guarded). The Chromium download was approved by the user on 2026-12-23; scheduled after items 9–13.
+9. Done: SiteAudit expansion: schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, sitemap canonicalization, hreflang code/target/duplicate/self checks, `robots none` and scoped X-Robots-Tag handling (cycle 12).
 10. Search Console integration (OAuth; blocked on credentials for verification).
 11. KeywordBrain from Search Console data. No invented volumes.
 12. CompetitorGraph and backlink discovery from crawlable public data only.

@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 132/132 pass (1 PostgreSQL-only test skipped) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 133/133 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 142/142 pass (1 PostgreSQL-only test skipped) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 143/143 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -20,7 +20,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 ## What works
 
 - **Crawling**: robots.txt, sitemaps, redirect chains, budgets, rate limits, retries, checkpoint/resume, conditional requests, SSRF checks on every hop. HTML only.
-- **Technical audit**: about 45 checks with evidence; new/persisting/resolved tracking.
+- **Technical audit**: 65 checks with evidence; new/persisting/resolved tracking. Includes schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, hreflang codes and targets (docs/audit-checks.md).
+- **Crawler** also fetches same-site canonical and hreflang targets that are not linked, and reads `robots none` and crawler-scoped `X-Robots-Tag`.
 - **DuplicateSense**: exact and near duplicates, clusters, page power.
 - **AutoPilot**: policy gate, lifecycle with events, verification, Growth Memory, scheduled recrawls. The only operations are crawl and re-analyse; it changes no website.
 - **Execution Fabric** (new in this cycle):
@@ -43,4 +44,4 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 ## What does not exist yet
 
-Everything listed as `not started` in the implementation matrix. In short: JavaScript rendering, all search/keyword/competitor/backlink intelligence, content, social, developer/community growth, conversion, analytics integrations, remediation, framework adapters, AI providers, MCP, plugin SDK, Digital Twin, experiments, chat notifications, OAuth-based integrations.
+Everything listed as `not started` in the implementation matrix. In short: JavaScript rendering (download approved, scheduled last in Phase B), all search/keyword/competitor/backlink intelligence, content, social, developer/community growth, conversion, analytics integrations, remediation, framework adapters, AI providers, MCP, plugin SDK, Digital Twin, experiments, chat notifications, OAuth-based integrations.

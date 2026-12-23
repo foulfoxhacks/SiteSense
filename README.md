@@ -7,7 +7,7 @@ This is an early build of the larger SiteSense blueprint. It does a narrow set o
 ## What works
 
 - **Scout crawler**: follows robots.txt (RFC 9309) and reads sitemaps and sitemap indexes. Normalizes URLs, tracks redirect chains and respects budgets and per-host rate limits. Retries failed requests, resumes from checkpoints, sends conditional requests and re-checks every hop against SSRF.
-- **Technical audit**: about 45 deterministic checks, each with evidence. Findings are tracked as new, persisting or resolved across crawls.
+- **Technical audit**: about 65 deterministic checks, each with evidence. Findings are tracked as new, persisting or resolved across crawls.
 - **DuplicateSense**: exact and near duplicates (MinHash/LSH, verified with Jaccard), with boilerplate removed first. Also reports clusters and internal page power (PageRank).
 - **AutoPilot**:
   - Autonomy levels, scoped policy rules, risk caps, budgets and approvals.

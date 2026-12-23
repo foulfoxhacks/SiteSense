@@ -4,7 +4,7 @@
  * validated input, subject to the policy engine.
  */
 import { createHash } from "node:crypto";
-import { crawl, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
+import { crawl, robotsDirectives, type CrawlPage, type CrawlResult } from "@sitesense/crawling";
 import { runAudit } from "@sitesense/site-audit";
 import { analyzeDuplicates } from "@sitesense/duplicate-sense";
 import * as repo from "@sitesense/database";
@@ -152,7 +152,7 @@ export const crawlWebsite: Operation<{ websiteId: string }, { crawlId: string; p
         const pagesSoFar = (await repo.allPageSnapshots(db, workspaceId, id)).map((r) => r.snapshot as CrawlPage);
         const linkRows = pagesSoFar.flatMap((p) => (p.extract?.links ?? []).filter((l) => l.url).map((l) => ({
           workspaceId, crawlId: id, fromUrl: p.finalUrl, toUrl: l.url!, internal: new URL(l.url!).hostname.replace(/^www\./, "") === new URL(site.url).hostname.replace(/^www\./, ""),
-          nofollow: l.nofollow || (p.extract?.metaRobots ?? "").includes("nofollow"), anchorText: l.text,
+          nofollow: l.nofollow || robotsDirectives(p.extract?.metaRobots, p.headers["x-robots-tag"]).nofollow, anchorText: l.text,
           targetStatus: pagesSoFar.find((q) => q.url === l.url)?.finalStatus ?? res.external.find((e) => e.url === l.url)?.status ?? null,
         })));
         await repo.insertLinks(db, linkRows);

@@ -11,9 +11,9 @@ States:
 |---|---|---|---|
 | Crawling | Scout crawler | working | robots.txt (RFC 9309), sitemaps and indexes, normalisation, redirect chains, budgets, per-host rate limits, retries, checkpoint/resume, conditional requests, SSRF checks on every hop. |
 | Crawling | JavaScript rendering | not built | HTML only; Playwright is not wired in. |
-| Audit | Technical SEO audit | working | About 45 checks with evidence; new/persisting/resolved across crawls. |
+| Audit | Technical SEO audit | working | About 65 checks with evidence, including canonical chains/loops/targets, noindex from meta and X-Robots-Tag, and hreflang codes, reciprocity and targets; new/persisting/resolved across crawls. See [audit-checks.md](audit-checks.md). |
 | Audit | Lab performance and Core Web Vitals | not built | Only HTML-derived indicators. No Lighthouse and no field data. |
-| Audit | Schema.org validation | partial | Checks that JSON-LD parses and has an `@type`; no vocabulary validation. |
+| Audit | Schema.org validation | partial | JSON-LD only: parse errors, `@context`, `@type` against a built-in list of about 850 schema.org types, Google's required and recommended properties for 15 rich result types, ISO 8601 dates, breadcrumb positions. No microdata/RDFa, full vocabulary or value-type checks. |
 | Duplicates | DuplicateSense | working | Exact and near duplicates, clusters, canonical candidates, page power, exports. No semantic embeddings. |
 | AutoPilot | Policy engine and action lifecycle | working | Autonomy, rules, risk caps, budgets, approvals, events, retries, verification, Growth Memory, scheduled recrawls. |
 | AutoPilot | Website remediation | not built | No operation changes a website. |
