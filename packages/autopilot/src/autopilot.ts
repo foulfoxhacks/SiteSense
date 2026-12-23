@@ -6,7 +6,7 @@
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import { evaluate, principalHas, type Principal } from "@sitesense/policies";
-import { assertTransition, type ActionStatus } from "./lifecycle";
+import { assertTransition, canTransition, type ActionStatus } from "./lifecycle";
 import { OPERATIONS, type Operation } from "./operations";
 
 export interface ProposeInput {
@@ -93,9 +93,15 @@ async function transition(db: Db, ws: string, id: string, from: ActionStatus, to
   if (!ok) throw new Error(`Action ${id} was not in status ${from}`);
 }
 
+/** The single job that executes an action (idempotency key) — re-queuing never creates a second one. */
+export const actionJobKey = (actionId: string) => `action:${actionId}`;
+
 async function queue(db: Db, ws: string, id: string, from: ActionStatus) {
+  const a = await repo.getAction(db, ws, id);
   await transition(db, ws, id, from, "queued", "Queued for execution");
-  await repo.enqueueJob(db, ws, "action.execute", { actionId: id }, { maxAttempts: 3 });
+  // Actions on the same target (e.g. one website) never run concurrently, whichever worker claims them.
+  const target = a?.targets[0];
+  await repo.enqueueJob(db, ws, "action.execute", { actionId: id }, { maxAttempts: 3, idempotencyKey: actionJobKey(id), concurrencyKey: target ? `target:${ws}:${target}` : undefined, concurrencyLimit: 1 });
 }
 
 export async function approve(db: Db, workspaceId: string, actionId: string, principal: Principal) {
@@ -112,8 +118,38 @@ export async function cancel(db: Db, workspaceId: string, actionId: string, prin
   if (!principalHas(principal, "action.approve")) throw new Error("Not permitted to cancel actions");
   const a = await repo.getAction(db, workspaceId, actionId);
   if (!a) throw new Error("Action not found");
+  const job = await repo.findJobByIdempotencyKey(db, workspaceId, actionJobKey(actionId));
+  if (a.status === "running" || a.status === "verifying") {
+    // The worker owns the action while it runs: request cancellation and let it settle the action.
+    const r = job ? await repo.cancelJob(db, workspaceId, job.id) : "not-cancellable";
+    if (r !== "requested") throw new Error(`Action is ${a.status} and its job cannot be cancelled`);
+    await repo.audit(db, { workspaceId, actorKind: principal.kind, actorId: principal.id, action: "action.cancel-requested", target: actionId });
+    return "requested" as const;
+  }
   await transition(db, workspaceId, actionId, a.status as ActionStatus, "cancelled", `Cancelled by ${principal.kind} ${principal.id}`);
+  if (job) await repo.cancelJob(db, workspaceId, job.id);
   await repo.audit(db, { workspaceId, actorKind: principal.kind, actorId: principal.id, action: "action.cancel", target: actionId });
+  return "cancelled" as const;
+}
+
+/**
+ * Settles an action whose job ended without the action reaching a final state: dead-lettered
+ * after the worker crashed on the last attempt, or cancelled while running.
+ */
+export async function settleAbandonedAction(db: Db, workspaceId: string, actionId: string, jobStatus: "dead" | "cancelled") {
+  const a = await repo.getAction(db, workspaceId, actionId);
+  if (!a) return;
+  const from = a.status as ActionStatus;
+  if (jobStatus === "cancelled") {
+    if (from === "verifying") await transition(db, workspaceId, actionId, from, "failed", "Cancelled during verification; result not verified");
+    else if (canTransition(from, "cancelled")) await transition(db, workspaceId, actionId, from, "cancelled", "Cancelled while running");
+    return;
+  }
+  if (from === "running" || from === "verifying" || from === "queued") {
+    if (from === "queued") await transition(db, workspaceId, actionId, "queued", "running", "Settling abandoned job");
+    await transition(db, workspaceId, actionId, from === "verifying" ? "verifying" : "running", "failed", "Failed: the worker stopped responding on the final attempt");
+    await repo.notify(db, workspaceId, { kind: "action", severity: "high", title: `${a.title} failed`, body: "The worker stopped responding on the final attempt.", link: `/app/automation/${actionId}`, dedupeKey: `action-failed:${actionId}` });
+  }
 }
 
 /**
@@ -142,6 +178,8 @@ export async function executeAction(db: Db, workspaceId: string, actionId: strin
   try {
     const input = op.validate(a.input);
     const result = await op.run(ctx, input);
+    // Aborted (cancel, lease lost, shutdown): never verify or record a partial result as success.
+    if (hooks.signal?.aborted) throw hooks.signal.reason instanceof Error ? hooks.signal.reason : new Error("Aborted");
     await transition(db, workspaceId, actionId, "running", "verifying", "Execution finished; verifying", { result });
     const v = await op.verify(ctx, input, result);
     if (v.ok) {
@@ -153,6 +191,8 @@ export async function executeAction(db: Db, workspaceId: string, actionId: strin
     return { failedVerification: v.detail };
   } catch (e) {
     const msg = (e as Error).message;
+    // On abort the worker settles the action (cancel) or the next lease holder recovers it.
+    if (hooks.signal?.aborted) throw e;
     const final = job.attempts >= job.maxAttempts;
     const cur = await repo.getAction(db, workspaceId, actionId);
     if (cur?.status === "running") {

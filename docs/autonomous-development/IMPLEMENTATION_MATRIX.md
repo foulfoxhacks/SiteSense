@@ -1,0 +1,49 @@
+# Implementation matrix
+
+States, in order:
+- **not started**
+- **in progress**
+- **implemented**: code exists.
+- **tested**: automated tests pass.
+- **integration verified**: exercised end to end with real processes and services.
+- **production verified**: running in a real deployment; nothing has reached this yet.
+- **blocked**: needs something outside the repository.
+
+Code existing is not completion.
+
+| Subsystem | State | Evidence / gap |
+|---|---|---|
+| Scout crawler (HTML) | integration verified | fixture-site tests; CLI and UI crawls; multi-worker e2e |
+| JavaScript rendering | not started | Playwright not wired in |
+| SiteAudit (~45 checks) | tested | `packages/site-audit/test`; used in e2e crawls |
+| DuplicateSense | tested | `packages/duplicate-sense/test` |
+| AutoPilot policy + lifecycle | integration verified | `tests/autopilot.test.ts`; e2e on PostgreSQL |
+| Growth Memory | tested | three-failure withdrawal test |
+| Execution Fabric: queue, leases, fencing, retries, dead letters | integration verified | `tests/fabric.test.ts` on PGlite and PostgreSQL 17; crash test with real processes |
+| Execution Fabric: idempotency keys | tested | fabric + autopilot tests |
+| Execution Fabric: concurrency keys | integration verified | fabric test; e2e "no two crawls of one website overlapped" |
+| Execution Fabric: cooperative cancellation | tested | autopilot test cancels a running crawl; UI "Stop" control has not been clicked in a browser |
+| Execution Fabric: worker registry + scheduler lease | integration verified | registry showed killed workers as lost; lease tests |
+| Execution Fabric: per-provider quotas | not started | concurrency keys cover "at most N at once"; rate quotas (N per minute) are not built |
+| PostgreSQL support | integration verified | full suite + e2e on PostgreSQL 17.12 (local, Windows). No managed or remote server tested |
+| PGlite embedded mode | integration verified | default; web + embedded worker |
+| Auth, RBAC, API keys, audit log | tested | `tests/database.test.ts`; UI login verified |
+| REST API + OpenAPI | implemented | routes return 200 in manual checks; no automated API tests |
+| Backup / restore | tested | round trip on both drivers; table-coverage guard test |
+| Recovery supervisor | integration verified | killed web process, restarted with incident record |
+| Web dashboard | integration verified | all routes render; 320px and 1440px checked; light theme and focus checked |
+| CLI | integration verified | init/doctor/crawl/audit/reports/backup/restore/users on real data |
+| Integration framework (install/auth/health/revoke) | not started | `integrations` table exists, unused |
+| Framework adapters (all 20) | not started | |
+| KeywordBrain, CompetitorGraph, RankSense, LinkPilot, backlinks | not started | need data sources; see INTEGRATION_STATUS |
+| Search Console / Bing / GA | not started | need OAuth credentials |
+| ContentForge, AnswerSense | not started | need AI provider |
+| AI providers | not started | |
+| Social modules (SocialSense, TrendScout, CreatorGraph, PublishPilot, EngageSense) | not started | |
+| Developer / Community growth | not started | |
+| ConversionPilot, experiments, Digital Twin | not started | |
+| Remediation / Heal for websites | not started | |
+| MCP server, plugin SDK | not started | |
+| Email / webhook notifications | not started | |
+| Docker / systemd packaging | not started | |
+| Production security hardening | in progress | see SECURITY_REVIEW.md |

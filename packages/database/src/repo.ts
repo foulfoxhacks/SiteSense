@@ -326,51 +326,170 @@ export async function listPageStats(db: Db, workspaceId: string, crawlId: string
 // Durable job queue (lease-based; expired leases are reclaimed => crash recovery)
 // ---------------------------------------------------------------------------
 
-export async function enqueueJob(db: Db, workspaceId: string, type: string, payload: unknown, opts: { priority?: number; maxAttempts?: number; runAt?: Date } = {}) {
-  const [j] = await db.insert(t.jobs).values({ workspaceId, type, payload, priority: opts.priority ?? 100, maxAttempts: opts.maxAttempts ?? 3, runAt: opts.runAt ?? new Date() }).returning();
-  return j!;
+// ---- Execution Fabric: durable job queue --------------------------------------------------
+// Claims are serialized by a transaction-scoped advisory lock so concurrency limits hold across
+// any number of workers; FOR UPDATE SKIP LOCKED keeps row locking cheap. Every state change a
+// worker makes is fenced on (locked_by, status = 'running'): a worker whose lease expired and
+// whose job was reclaimed cannot overwrite the new owner's outcome.
+
+const CLAIM_LOCK = 7_239_001;
+
+export interface ClaimedJob { id: string; workspaceId: string; type: string; payload: unknown; attempts: number; maxAttempts: number }
+
+export interface EnqueueOptions {
+  priority?: number;
+  maxAttempts?: number;
+  runAt?: Date;
+  /** Same key in the same workspace returns the existing job instead of creating another. */
+  idempotencyKey?: string;
+  /** At most `concurrencyLimit` running jobs share this key across all workers. */
+  concurrencyKey?: string;
+  concurrencyLimit?: number;
 }
 
-export async function claimJob(db: Db, workerId: string, leaseMs = 60_000, types?: string[]) {
-  const typeFilter = types?.length ? sql`AND type IN (${sql.join(types.map((x) => sql`${x}`), sql`, `)})` : sql``;
-  const res = await db.execute<Row<typeof t.jobs>>(sql`
-    UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_by = ${workerId},
-      locked_until = now() + (${leaseMs} || ' milliseconds')::interval
-    WHERE id = (
-      SELECT id FROM jobs
-      WHERE ((status = 'queued' AND run_at <= now()) OR (status = 'running' AND locked_until < now()))
-      ${typeFilter}
-      ORDER BY priority ASC, run_at ASC
-      FOR UPDATE SKIP LOCKED LIMIT 1)
-    RETURNING id, workspace_id AS "workspaceId", type, payload, attempts, max_attempts AS "maxAttempts"`);
-  return (res.rows[0] as unknown as { id: string; workspaceId: string; type: string; payload: unknown; attempts: number; maxAttempts: number } | undefined) ?? null;
+export async function enqueueJob(db: Db, workspaceId: string, type: string, payload: unknown, opts: EnqueueOptions = {}) {
+  const values = {
+    workspaceId, type, payload,
+    priority: opts.priority ?? 100,
+    maxAttempts: opts.maxAttempts ?? 3,
+    runAt: opts.runAt ?? new Date(),
+    idempotencyKey: opts.idempotencyKey ?? null,
+    concurrencyKey: opts.concurrencyKey ?? null,
+    concurrencyLimit: Math.max(1, opts.concurrencyLimit ?? 1),
+  };
+  if (!opts.idempotencyKey) {
+    const [j] = await db.insert(t.jobs).values(values).returning();
+    return j!;
+  }
+  const [j] = await db.insert(t.jobs).values(values).onConflictDoNothing().returning();
+  if (j) return j;
+  const [existing] = await db.select().from(t.jobs).where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.idempotencyKey, opts.idempotencyKey)));
+  return existing!;
 }
 
+/**
+ * Dead-letters jobs whose lease expired on their final attempt (the worker crashed or hung on the
+ * last try) and finalizes cancellation of expired jobs that had a cancel request. Returns them so
+ * the caller can settle dependent state (for example the AutoPilot action).
+ */
+export async function reapExpiredJobs(db: Db) {
+  const res = await db.execute(sql`
+    UPDATE jobs SET
+      status = CASE WHEN cancel_requested THEN 'cancelled' ELSE 'dead' END,
+      last_error = CASE WHEN cancel_requested THEN last_error ELSE left(coalesce(last_error || E'\n', '') || 'Lease expired on the final attempt (worker crashed or stalled).', 4000) END,
+      locked_by = NULL, locked_until = NULL, finished_at = now()
+    WHERE status = 'running' AND locked_until < now() AND (attempts >= max_attempts OR cancel_requested)
+    RETURNING id, workspace_id AS "workspaceId", type, payload, status`);
+  return res.rows as unknown as Array<{ id: string; workspaceId: string; type: string; payload: unknown; status: "dead" | "cancelled" }>;
+}
+
+export async function claimJob(db: Db, workerId: string, leaseMs = 60_000, types?: string[]): Promise<ClaimedJob | null> {
+  const typeFilter = types?.length ? sql`AND j.type IN (${sql.join(types.map((x) => sql`${x}`), sql`, `)})` : sql``;
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(${CLAIM_LOCK})`);
+    const res = await tx.execute(sql`
+      UPDATE jobs SET status = 'running', attempts = attempts + 1, locked_by = ${workerId},
+        locked_until = now() + (${leaseMs} || ' milliseconds')::interval,
+        started_at = coalesce(started_at, now())
+      WHERE id = (
+        SELECT j.id FROM jobs j
+        WHERE ((j.status = 'queued' AND j.run_at <= now())
+            OR (j.status = 'running' AND j.locked_until < now() AND j.attempts < j.max_attempts))
+          AND NOT j.cancel_requested
+          ${typeFilter}
+          AND (j.concurrency_key IS NULL OR (
+            SELECT count(*) FROM jobs r
+            WHERE r.concurrency_key = j.concurrency_key AND r.id <> j.id
+              AND r.status = 'running' AND r.locked_until >= now()) < j.concurrency_limit)
+        ORDER BY j.priority ASC, j.run_at ASC
+        FOR UPDATE SKIP LOCKED LIMIT 1)
+      RETURNING id, workspace_id AS "workspaceId", type, payload, attempts, max_attempts AS "maxAttempts"`);
+    return (res.rows[0] as unknown as ClaimedJob | undefined) ?? null;
+  });
+}
+
+/** Extends the lease. `held: false` means the lease was lost (reclaimed or finished elsewhere): stop work. */
 export async function heartbeatJob(db: Db, id: string, workerId: string, leaseMs = 60_000) {
-  await db.execute(sql`UPDATE jobs SET locked_until = now() + (${leaseMs} || ' milliseconds')::interval WHERE id = ${id} AND locked_by = ${workerId} AND status = 'running'`);
+  const res = await db.execute(sql`
+    UPDATE jobs SET locked_until = now() + (${leaseMs} || ' milliseconds')::interval
+    WHERE id = ${id} AND locked_by = ${workerId} AND status = 'running'
+    RETURNING cancel_requested AS "cancelRequested"`);
+  const row = res.rows[0] as { cancelRequested: boolean } | undefined;
+  return { held: Boolean(row), cancelRequested: Boolean(row?.cancelRequested) };
 }
 
-export async function completeJob(db: Db, id: string, result: unknown) {
-  await db.update(t.jobs).set({ status: "succeeded", result, finishedAt: new Date(), lockedBy: null, lockedUntil: null }).where(eq(t.jobs.id, id));
+const fenced = (id: string, workerId: string) => and(eq(t.jobs.id, id), eq(t.jobs.lockedBy, workerId), eq(t.jobs.status, "running"));
+
+/** Returns false when this worker no longer holds the job (its result is discarded). */
+export async function completeJob(db: Db, id: string, workerId: string, result: unknown) {
+  const r = await db.update(t.jobs).set({ status: "succeeded", result, finishedAt: new Date(), lockedBy: null, lockedUntil: null }).where(fenced(id, workerId)).returning({ id: t.jobs.id });
+  return r.length > 0;
 }
 
-/** Bounded retry with exponential backoff; after maxAttempts the job is dead-lettered. */
-export async function failJob(db: Db, id: string, error: string) {
-  const [j] = await db.select().from(t.jobs).where(eq(t.jobs.id, id));
-  if (!j) return;
-  const dead = j.attempts >= j.maxAttempts;
-  await db.update(t.jobs).set({
-    status: dead ? "dead" : "queued",
-    lastError: error.slice(0, 4000),
-    runAt: new Date(Date.now() + Math.min(2 ** j.attempts * 5000, 15 * 60_000)),
-    lockedBy: null, lockedUntil: null,
-    finishedAt: dead ? new Date() : null,
-  }).where(eq(t.jobs.id, id));
-  return dead ? "dead" : "retry";
+/** Bounded retry with exponential backoff; after maxAttempts the job is dead-lettered. Returns null when the lease was lost. */
+export async function failJob(db: Db, id: string, workerId: string, error: string): Promise<"retry" | "dead" | null> {
+  const res = await db.execute(sql`
+    UPDATE jobs SET
+      status = CASE WHEN attempts >= max_attempts THEN 'dead' ELSE 'queued' END,
+      last_error = left(${error}, 4000),
+      run_at = now() + (least(power(2, attempts) * 5000, 900000) || ' milliseconds')::interval,
+      locked_by = NULL, locked_until = NULL,
+      finished_at = CASE WHEN attempts >= max_attempts THEN now() ELSE NULL END
+    WHERE id = ${id} AND locked_by = ${workerId} AND status = 'running'
+    RETURNING status`);
+  const row = res.rows[0] as { status: string } | undefined;
+  return row ? (row.status === "dead" ? "dead" : "retry") : null;
 }
 
-export async function cancelJob(db: Db, workspaceId: string, id: string) {
-  await db.update(t.jobs).set({ status: "cancelled", finishedAt: new Date() }).where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.id, id), inArray(t.jobs.status, ["queued"])));
+/** Finalizes a cooperative cancellation by the worker that held the job. */
+export async function markJobCancelled(db: Db, id: string, workerId: string) {
+  const r = await db.update(t.jobs).set({ status: "cancelled", finishedAt: new Date(), lockedBy: null, lockedUntil: null }).where(fenced(id, workerId)).returning({ id: t.jobs.id });
+  return r.length > 0;
+}
+
+/** Queued jobs are cancelled at once; running jobs get a cancel request their worker honours at its next heartbeat. */
+export async function cancelJob(db: Db, workspaceId: string, id: string): Promise<"cancelled" | "requested" | "not-cancellable"> {
+  const q = await db.update(t.jobs).set({ status: "cancelled", finishedAt: new Date() })
+    .where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.id, id), eq(t.jobs.status, "queued"))).returning({ id: t.jobs.id });
+  if (q.length) return "cancelled";
+  const r = await db.update(t.jobs).set({ cancelRequested: true })
+    .where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.id, id), eq(t.jobs.status, "running"))).returning({ id: t.jobs.id });
+  return r.length ? "requested" : "not-cancellable";
+}
+
+export async function getJob(db: Db, workspaceId: string, id: string) {
+  const [j] = await db.select().from(t.jobs).where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.id, id)));
+  return j ?? null;
+}
+
+// ---- Execution Fabric: worker registry -----------------------------------------------------
+
+/** A worker is considered lost when it has not reported for this long. */
+export const WORKER_STALE_MS = 90_000;
+
+export async function registerWorker(db: Db, w: { id: string; hostname: string; pid: number; jobTypes: string[]; version: string }) {
+  await db.insert(t.workers).values({ ...w, status: "running" }).onConflictDoUpdate({
+    target: t.workers.id,
+    set: { hostname: w.hostname, pid: w.pid, jobTypes: w.jobTypes, version: w.version, status: "running", startedAt: new Date(), lastBeatAt: new Date(), stoppedAt: null, currentJobId: null },
+  });
+}
+
+export async function workerHeartbeat(db: Db, id: string, currentJobId: string | null) {
+  await db.update(t.workers).set({ lastBeatAt: new Date(), currentJobId }).where(eq(t.workers.id, id));
+}
+
+export async function recordWorkerOutcome(db: Db, id: string, ok: boolean) {
+  await db.update(t.workers).set(ok ? { jobsSucceeded: sql`${t.workers.jobsSucceeded} + 1` } : { jobsFailed: sql`${t.workers.jobsFailed} + 1` }).where(eq(t.workers.id, id));
+}
+
+export async function stopWorker(db: Db, id: string) {
+  await db.update(t.workers).set({ status: "stopped", stoppedAt: new Date(), currentJobId: null }).where(eq(t.workers.id, id));
+}
+
+export async function listWorkers(db: Db, limit = 50) {
+  const rows = await db.select({ w: t.workers, ageMs: sql<number>`(extract(epoch from (now() - ${t.workers.lastBeatAt})) * 1000)::float8` })
+    .from(t.workers).orderBy(desc(t.workers.lastBeatAt)).limit(limit);
+  return rows.map(({ w, ageMs }) => ({ ...w, lastBeatAgoMs: Math.round(Number(ageMs)), state: w.status === "stopped" ? "stopped" as const : Number(ageMs) > WORKER_STALE_MS ? "lost" as const : "running" as const }));
 }
 
 export async function listJobs(db: Db, workspaceId?: string, limit = 50) {
@@ -554,4 +673,25 @@ export async function workspaceSummary(db: Db, workspaceId: string) {
     one(sql`select count(*)::int n from jobs where workspace_id = ${workspaceId} and status in ('queued','running')`),
   ]);
   return { projects: projectsN, websites: websitesN, crawls: crawlsN, openFindings, awaitingApproval: awaiting, failedActions7d: failedActions, activeJobs: runningJobs };
+}
+
+// ---- Execution Fabric: named leases --------------------------------------------------------
+
+/** Takes or renews the named lease. Returns true when `holder` holds it until now + ttlMs. */
+export async function acquireLease(db: Db, name: string, holder: string, ttlMs: number) {
+  const res = await db.execute(sql`
+    INSERT INTO leases (name, holder, expires_at) VALUES (${name}, ${holder}, now() + (${ttlMs} || ' milliseconds')::interval)
+    ON CONFLICT (name) DO UPDATE SET holder = excluded.holder, expires_at = excluded.expires_at
+      WHERE leases.expires_at < now() OR leases.holder = excluded.holder
+    RETURNING holder`);
+  return res.rows.length > 0;
+}
+
+export async function releaseLease(db: Db, name: string, holder: string) {
+  await db.delete(t.leases).where(and(eq(t.leases.name, name), eq(t.leases.holder, holder)));
+}
+
+export async function findJobByIdempotencyKey(db: Db, workspaceId: string, key: string) {
+  const [j] = await db.select().from(t.jobs).where(and(eq(t.jobs.workspaceId, workspaceId), eq(t.jobs.idempotencyKey, key)));
+  return j ?? null;
 }

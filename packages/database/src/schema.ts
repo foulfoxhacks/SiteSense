@@ -276,9 +276,44 @@ export const jobs = pgTable("jobs", {
   lockedUntil: timestamp("locked_until", { withTimezone: true }),
   lastError: text("last_error"),
   result: jsonb("result"),
+  /** Same key in the same workspace enqueues at most one job (duplicate-execution prevention). */
+  idempotencyKey: text("idempotency_key"),
+  /** Jobs sharing a key run at most concurrencyLimit at a time across all workers (e.g. per provider or per host). */
+  concurrencyKey: text("concurrency_key"),
+  concurrencyLimit: integer("concurrency_limit").notNull().default(1),
+  /** Set for a running job; the worker sees it on its next heartbeat and aborts. */
+  cancelRequested: boolean("cancel_requested").notNull().default(false),
   createdAt: createdAt(),
+  startedAt: timestamp("started_at", { withTimezone: true }),
   finishedAt: timestamp("finished_at", { withTimezone: true }),
-}, (t) => [index("jobs_claim").on(t.status, t.runAt, t.priority)]);
+}, (t) => [
+  index("jobs_claim").on(t.status, t.runAt, t.priority),
+  uniqueIndex("jobs_idempotency_uq").on(t.workspaceId, t.idempotencyKey).where(sql`${t.idempotencyKey} IS NOT NULL`),
+  index("jobs_concurrency").on(t.concurrencyKey, t.status),
+]);
+
+/** Named leases: exactly one holder at a time (for example the AutoPilot scheduler across many workers). */
+export const leases = pgTable("leases", {
+  name: text("name").primaryKey(),
+  holder: text("holder").notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+});
+
+/** Registered worker processes (Execution Fabric). Not tenant-owned: workers serve all workspaces. */
+export const workers = pgTable("workers", {
+  id: text("id").primaryKey(),
+  hostname: text("hostname").notNull(),
+  pid: integer("pid").notNull(),
+  jobTypes: jsonb("job_types").$type<string[]>().notNull(),
+  version: text("version").notNull(),
+  status: text("status", { enum: ["running", "stopped"] }).notNull().default("running"),
+  currentJobId: uuid("current_job_id"),
+  jobsSucceeded: integer("jobs_succeeded").notNull().default(0),
+  jobsFailed: integer("jobs_failed").notNull().default(0),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  lastBeatAt: timestamp("last_beat_at", { withTimezone: true }).notNull().defaultNow(),
+  stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+});
 
 // ---- Reliability ---------------------------------------------------------------
 export const healthChecks = pgTable("health_checks", {

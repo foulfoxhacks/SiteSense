@@ -31,6 +31,17 @@ apps/
 
 Every lifecycle transition is checked against a fixed transition table and recorded in `action_events`.
 
+## Execution Fabric
+
+The job queue is a set of PostgreSQL tables. Its rules:
+
+- **Claims** take a transaction-scoped advisory lock, then `FOR UPDATE SKIP LOCKED`. This lets concurrency keys ("at most N running jobs per key") hold across workers.
+- **Fencing**: `complete`, `fail` and `cancel` succeed only for the worker that holds the lease. A heartbeat that finds the lease lost aborts the work.
+- **Idempotency keys** make enqueuing safe to repeat. AutoPilot uses one job per action (`action:<id>`) and one concurrency key per target.
+- **Cancellation**: queued jobs stop at once. Running jobs get a cancel request, which the worker honours at its next heartbeat.
+- **Reaping**: a job whose lease expires on its final attempt is dead-lettered, and its action is marked failed.
+- **Workers** register and heartbeat in `workers`. One worker holds the `autopilot.scheduler` lease and runs the Observation Agent.
+
 ## Storage
 
 PostgreSQL, through Drizzle. Every repository function takes a workspace ID and filters on it, and tests check that one workspace cannot read or change another's rows. The job queue lives in the same database, so no Redis is needed. With PGlite the same SQL runs in-process.

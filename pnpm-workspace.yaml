@@ -2,4 +2,10 @@ packages:
   - apps/*
   - packages/*
 allowBuilds:
-  esbuild: set this to true or false
+  # Test-only PostgreSQL binaries: postinstall restores library symlinks (needed on Linux/macOS, nothing to do on Windows).
+  '@embedded-postgres/windows-x64': false
+  '@embedded-postgres/linux-x64': true
+  '@embedded-postgres/darwin-arm64': true
+  # Not needed: esbuild loads its platform binary package directly. Its install check also fails
+  # on Windows checkouts longer than MAX_PATH (see docs/install.md).
+  esbuild: false

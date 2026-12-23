@@ -3,7 +3,7 @@
 ## Requirements
 
 - Node.js 22 or newer and pnpm 9 or newer.
-- Optional: PostgreSQL 15 or newer (supported by the code but not yet tested against a real server; see [known limitations](known-limitations.md)). Without it, SiteSense uses embedded PGlite. PGlite is a single-process database: the web app runs the job worker inside itself, and only one SiteSense process can open the data directory at a time. A `db.lock` file holds the owning PID, and a stale lock is detected and replaced.
+- Optional: PostgreSQL (tested with 17.12; see [known limitations](known-limitations.md)). Without it, SiteSense uses embedded PGlite. PGlite is a single-process database: the web app runs the job worker inside itself, and only one SiteSense process can open the data directory at a time. A `db.lock` file holds the owning PID, and a stale lock is detected and replaced.
 
 ## Single machine (embedded database)
 
@@ -43,7 +43,14 @@ pnpm sitesense init
 pnpm sitesense start      # supervises web and a separate worker process
 ```
 
-With PostgreSQL the worker (`apps/worker`) runs as its own process. You can run several workers: they claim jobs with `FOR UPDATE SKIP LOCKED` under leases, and a lease left behind by a crashed worker is reclaimed.
+With PostgreSQL the worker (`apps/worker`) runs as its own process, and you can run several. The Health & recovery page lists them, and owners and admins see each worker's state.
+
+- Each job runs on one worker at a time, under a lease. A crashed worker's job moves to another worker once the lease expires.
+- Results from a worker that lost its lease are discarded.
+- Two actions on the same website never run at the same time.
+- Only one worker runs the AutoPilot scheduler.
+
+Set `WORKER_HEALTH_PORT` to expose each worker's liveness over HTTP.
 
 ## Backups
 

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as repo from "@sitesense/database";
-import { approve, cancel, canTransition, executeAction, FAILURE_MEMORY_LIMIT, propose, runOnce, scoreFinding, score, tick } from "@sitesense/autopilot";
+import { eq } from "drizzle-orm";
+import { actionJobKey, approve, cancel, canTransition, executeAction, FAILURE_MEMORY_LIMIT, propose, runOnce, scoreFinding, score, tick } from "@sitesense/autopilot";
 import { freshDb, seedWorkspace } from "./helpers";
 import { startFixtureSite } from "./fixtures/site";
 
@@ -119,6 +120,36 @@ describe("AutoPilot end to end", () => {
     expect((await repo.getAction(h.db, s.workspace.id, a.id))!.status).toBe("succeeded");
     const events = (await repo.actionEventsFor(h.db, s.workspace.id, a.id)).map((e) => e.message);
     expect(events).toContain("Recovered after interrupted attempt");
+  });
+
+  it("cancels a running crawl cooperatively through its worker", async () => {
+    const s = await seedWorkspace(h);
+    const w = await repo.createWebsite(h.db, s.workspace.id, { projectId: s.project.id, url: site.origin + "/", allowPrivateNetwork: true, crawlDelayMs: 400 });
+    const a = await propose(h.db, { workspaceId: s.workspace.id, operation: "crawl.website", input: { websiteId: w.id }, trigger: "user", principal: owner(s.user.id) });
+    const running = runOnce(h.db, "cancel-worker", 600);
+    for (let i = 0; i < 100 && (await repo.getAction(h.db, s.workspace.id, a.id))!.status !== "running"; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(await cancel(h.db, s.workspace.id, a.id, owner(s.user.id))).toBe("requested");
+    const r = await running;
+    expect(r && !r.ok && r.outcome).toBe("cancelled");
+    expect((await repo.getAction(h.db, s.workspace.id, a.id))!.status).toBe("cancelled");
+    // One job per action, however often it is queued.
+    const jobs = (await repo.listJobs(h.db, s.workspace.id)).filter((j) => (j.payload as { actionId?: string }).actionId === a.id);
+    expect(jobs.map((j) => j.status)).toEqual(["cancelled"]);
+  });
+
+  it("settles an action whose worker died on the final attempt", async () => {
+    const s = await seedWorkspace(h);
+    const w = await repo.createWebsite(h.db, s.workspace.id, { projectId: s.project.id, url: site.origin + "/", allowPrivateNetwork: true, crawlDelayMs: 0 });
+    const a = await propose(h.db, { workspaceId: s.workspace.id, operation: "crawl.website", input: { websiteId: w.id }, trigger: "user", principal: owner(s.user.id) });
+    const queued = await repo.findJobByIdempotencyKey(h.db, s.workspace.id, actionJobKey(a.id));
+    await h.db.update(repo.schema.jobs).set({ maxAttempts: 1 }).where(eq(repo.schema.jobs.id, queued!.id));
+    const job = await repo.claimJob(h.db, "doomed-worker", 1, ["action.execute"]);
+    expect((job!.payload as { actionId: string }).actionId).toBe(a.id);
+    await repo.updateActionStatus(h.db, s.workspace.id, a.id, "queued", "running", "simulated crash");
+    await new Promise((r) => setTimeout(r, 20));
+    expect(await runOnce(h.db, "survivor", 60_000)).toBeNull();
+    expect((await repo.getAction(h.db, s.workspace.id, a.id))!.status).toBe("failed");
+    expect((await repo.getJob(h.db, s.workspace.id, job!.id))!.status).toBe("dead");
   });
 
   it("Observation Agent schedules due recrawls once", async () => {

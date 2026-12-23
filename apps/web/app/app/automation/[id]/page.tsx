@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import * as repo from "@sitesense/database";
+import { actionJobKey } from "@sitesense/autopilot";
 import { requireSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { buttonClass, PageHeader, Panel, StatusText } from "@/components/ui";
@@ -17,15 +18,18 @@ export default async function ActionPage({ params }: { params: Promise<{ id: str
   if (!a) notFound();
   const events = await repo.actionEventsFor(d, s.workspace.id, id);
   const result = a.result as { crawlId?: string } | null;
+  const job = await repo.findJobByIdempotencyKey(d, s.workspace.id, actionJobKey(a.id));
+  const stopping = a.status === "running" && job?.cancelRequested;
   const live = ["queued", "running", "verifying", "approved"].includes(a.status);
   return (
     <>
       {live && <meta httpEquiv="refresh" content="3" />}
       <PageHeader title={a.title} crumbs={[{ href: "/app/automation", label: "AutoPilot" }]}
-        description={<><StatusText status={a.status} />{live && <span className="text-muted"> (this page refreshes every 3 seconds while the action is in progress)</span>}</>}
+        description={<><StatusText status={a.status} />{stopping && <span className="text-medium"> stop requested; the worker stops at its next check-in</span>}{live && <span className="text-muted"> (this page refreshes every 3 seconds while the action is in progress)</span>}</>}
         actions={<>
           {a.status === "awaiting_approval" && s.can("action.approve") && <form action={approveAction}><input type="hidden" name="actionId" value={a.id} /><button className={buttonClass.primary} type="submit">Approve</button></form>}
           {["awaiting_approval", "approved", "queued"].includes(a.status) && s.can("action.approve") && <form action={cancelAction}><input type="hidden" name="actionId" value={a.id} /><button className={buttonClass.secondary} type="submit">Cancel</button></form>}
+          {a.status === "running" && !stopping && s.can("action.approve") && <form action={cancelAction}><input type="hidden" name="actionId" value={a.id} /><button className={buttonClass.secondary} type="submit">Stop</button></form>}
           {result?.crawlId && <Link className={buttonClass.secondary} href={`/app/crawls/${result.crawlId}`}>Open crawl</Link>}
         </>} />
       <div className="grid grid-cols-1 [&>*]:min-w-0 gap-5 lg:grid-cols-[1fr_1fr]">

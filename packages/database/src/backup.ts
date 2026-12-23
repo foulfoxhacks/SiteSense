@@ -18,6 +18,9 @@ export const BACKUP_TABLES = [
   "actions", "action_events", "jobs", "health_checks", "incidents", "audit_events", "notifications",
 ] as const;
 
+/** Tables deliberately left out of backups: runtime state that is rebuilt when processes start. */
+export const BACKUP_EXCLUDED = ["workers", "leases"] as const;
+
 const FORMAT = "sitesense-backup/1";
 
 async function appliedMigrations(db: Db): Promise<string[]> {

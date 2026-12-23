@@ -1,0 +1,44 @@
+# Master roadmap
+
+The order follows dependencies. A module starts only when what it stands on is tested. The mandate's priority bands apply: foundation, then infrastructure, then intelligence, then growth, then autonomous operations; product quality is continuous.
+
+## Phase A: Foundation and infrastructure (current)
+
+1. Done: PostgreSQL verification (local PostgreSQL 17, full suite + e2e).
+2. Done: Execution Fabric core (fencing, idempotency, concurrency keys, cancellation, reaping, worker registry, scheduler lease).
+3. **Packaging**: Dockerfile + compose (web, worker, PostgreSQL), systemd units, CI workflow running both test matrices. Docker is unavailable on the development machine, so container builds will be unverified until a host with Docker runs them.
+4. **External notifications**: signed webhooks (HMAC, retries through the fabric), then SMTP email. Needs no third-party account to test.
+5. **Integration framework**:
+   - A typed contract: install, configure, authorize, validate, health, rate-limit detection, revoke, audit.
+   - Encrypted credentials through `encryptSecret`.
+   - The first provider is the generic webhook. It needs no credentials.
+6. **Per-provider quotas**: rate windows (N per period) on top of concurrency keys.
+7. **API tests**: automated tests for `/api/v1` (auth, scopes, rate limit, CSV).
+
+## Phase B: Core intelligence
+
+8. JavaScript rendering (Playwright, optional per site, budgeted, SSRF-guarded).
+9. SiteAudit expansion (schema.org vocabulary checks, more indexability checks).
+10. Search Console integration (OAuth; blocked on credentials for verification).
+11. KeywordBrain from Search Console data. No invented volumes.
+12. CompetitorGraph and backlink discovery from crawlable public data only.
+13. RankSense, only with a lawful data source (Search Console positions; no SERP scraping).
+
+## Phase C: Growth capabilities
+
+14. AI provider abstraction (Anthropic first), with budgets and evidence logging.
+15. ContentForge and AnswerSense on top of it.
+16. Social providers, one at a time, each blocked on official API access; PublishPilot always requires human approval.
+17. Developer growth (GitHub API), community growth (Discord/Telegram bots).
+18. ConversionPilot (first-party event collection), experiments.
+
+## Phase D: Autonomous operations
+
+19. Framework adapters (static HTML, Next.js and WordPress first) with typed remediation hooks.
+20. Remediation with rollback and verification, gated by policy.
+21. Digital Twin (preview environments) for changes before they go live.
+22. MCP server and plugin SDK, scoped by the same RBAC.
+
+## Continuous
+
+Accessibility and responsive checks on every new screen, security review per cycle, docs kept in step with the capability matrix.

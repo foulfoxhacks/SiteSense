@@ -15,7 +15,8 @@ export default async function OperationsPage() {
   let dbOk = true, dbErr = "";
   try { await repo.ping(h.db); } catch (e) { dbOk = false; dbErr = (e as Error).message; }
   const dbMs = Date.now() - t0;
-  const [queue, jobs] = await Promise.all([repo.queueStats(await db()), repo.listJobs(await db(), s.workspace.id, 20)]);
+  const admin = s.role === "owner" || s.role === "admin";
+  const [queue, jobs, workers] = await Promise.all([repo.queueStats(await db()), repo.listJobs(await db(), s.workspace.id, 20), admin ? repo.listWorkers(await db(), 20) : Promise.resolve([])]);
   const rec = readRecoveryStatus();
   const incidents = readIncidents(30);
   const mem = process.memoryUsage();
@@ -71,11 +72,32 @@ export default async function OperationsPage() {
         ) : <p className="text-[13px] text-muted">No incidents recorded.</p>}
       </Panel>
 
+      {admin && (
+        <Panel title="Workers" className="mb-5">
+          {workers.length ? (
+            <div className="table-wrap"><table className="data">
+              <thead><tr><th>Worker</th><th>State</th><th>Current job</th><th>Succeeded</th><th>Failed</th><th>Last report</th><th>Started</th></tr></thead>
+              <tbody>{workers.map((w) => (
+                <tr key={w.id}>
+                  <td className="font-mono text-[12px]">{w.id}</td>
+                  <td className={w.state === "running" ? "text-ok" : w.state === "lost" ? "text-critical" : "text-muted"}>{w.state === "lost" ? "lost (no report for over 90 s)" : w.state}</td>
+                  <td className="font-mono text-[12px]">{w.currentJobId ? w.currentJobId.slice(0, 8) : "idle"}</td>
+                  <td className="tabular-nums">{w.jobsSucceeded}</td>
+                  <td className="tabular-nums">{w.jobsFailed}</td>
+                  <td className="text-muted">{ago(w.lastBeatAt)}</td>
+                  <td className="text-muted">{ago(w.startedAt)}</td>
+                </tr>
+              ))}</tbody>
+            </table></div>
+          ) : <p className="text-[13px] text-muted">No worker has registered yet. Workers register when they start.</p>}
+        </Panel>
+      )}
+
       <Panel title="Recent jobs in this workspace">
         {jobs.length ? (
           <div className="table-wrap"><table className="data">
             <thead><tr><th>Type</th><th>Status</th><th>Attempts</th><th>Created</th><th>Last error</th></tr></thead>
-            <tbody>{jobs.map((j) => <tr key={j.id}><td className="font-mono text-[12px]">{j.type}</td><td><StatusText status={j.status} /></td><td className="tabular-nums">{j.attempts}/{j.maxAttempts}</td><td className="text-muted">{ago(j.createdAt)}</td><td className="max-w-[420px] text-[12px] text-critical">{j.lastError ?? ""}</td></tr>)}</tbody>
+            <tbody>{jobs.map((j) => <tr key={j.id}><td className="font-mono text-[12px]">{j.type}</td><td><StatusText status={j.status} />{j.cancelRequested && j.status === "running" ? <span className="ml-1 text-[12px] text-muted">(cancel requested)</span> : null}</td><td className="tabular-nums">{j.attempts}/{j.maxAttempts}</td><td className="text-muted">{ago(j.createdAt)}</td><td className="max-w-[420px] text-[12px] text-critical">{j.lastError ?? ""}</td></tr>)}</tbody>
           </table></div>
         ) : <Empty title="No jobs yet" />}
       </Panel>

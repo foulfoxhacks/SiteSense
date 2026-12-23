@@ -1,12 +1,18 @@
 /**
- * Worker loop: claims jobs from the durable queue with a lease, heartbeats while
- * running, and applies bounded retries. A crashed worker's lease expires and the
- * job is reclaimed by any other worker (or the same one after restart).
+ * Worker loop (Execution Fabric). Claims jobs from the durable queue under a lease, heartbeats
+ * while running, and applies bounded retries. Every outcome is fenced on the lease: if the lease
+ * was lost (this worker stalled and another reclaimed the job), the result is discarded.
+ * A running job is aborted when its lease is lost, a cancel is requested, or the worker stops.
+ * Exactly one worker at a time runs the AutoPilot scheduler, guarded by a named lease.
  */
+import { hostname } from "node:os";
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import { createLogger, type Logger } from "@sitesense/core";
-import { executeAction, tick } from "./autopilot";
+import { executeAction, settleAbandonedAction, tick } from "./autopilot";
+
+export const JOB_TYPES = ["action.execute"] as const;
+export const SCHEDULER_LEASE = "autopilot.scheduler";
 
 export interface WorkerOptions {
   db: Db;
@@ -17,50 +23,117 @@ export interface WorkerOptions {
   tickEveryMs?: number;
   logger?: Logger;
   onHeartbeat?: () => void;
+  /** Register in the workers table (default true). */
+  register?: boolean;
+  version?: string;
 }
 
-export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal?: AbortSignal, log: Logger = createLogger({ workerId })) {
-  const job = await repo.claimJob(db, workerId, leaseMs);
+class JobAborted extends Error {
+  constructor(readonly reason: "cancelled" | "lease-lost" | "shutdown") {
+    super(`Job aborted: ${reason}`);
+  }
+}
+
+export type RunOnceResult =
+  | { job: repo.ClaimedJob; ok: true; discarded?: boolean }
+  | { job: repo.ClaimedJob; ok: false; error: string; outcome: "retry" | "dead" | "cancelled" | "lease-lost" };
+
+/** Settles jobs whose lease expired on their final attempt, and the actions they carried. */
+export async function reap(db: Db, log: Logger) {
+  for (const j of await repo.reapExpiredJobs(db)) {
+    log.warn("job.reaped", { jobId: j.id, type: j.type, status: j.status });
+    if (j.type === "action.execute") await settleAbandonedAction(db, j.workspaceId, (j.payload as { actionId: string }).actionId, j.status).catch((e) => log.error("job.reap-settle-failed", { jobId: j.id, error: (e as Error).message }));
+  }
+}
+
+export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal?: AbortSignal, log: Logger = createLogger({ workerId })): Promise<RunOnceResult | null> {
+  await reap(db, log);
+  const job = await repo.claimJob(db, workerId, leaseMs, [...JOB_TYPES]);
   if (!job) return null;
-  const hb = setInterval(() => void repo.heartbeatJob(db, job.id, workerId, leaseMs).catch(() => undefined), Math.max(1000, leaseMs / 3));
+  const ac = new AbortController();
+  const abort = (reason: JobAborted["reason"]) => { if (!ac.signal.aborted) ac.abort(new JobAborted(reason)); };
+  const onStop = () => abort("shutdown");
+  signal?.addEventListener("abort", onStop, { once: true });
+  if (signal?.aborted) abort("shutdown");
+  const beat = async () => {
+    const r = await repo.heartbeatJob(db, job.id, workerId, leaseMs);
+    if (!r.held) abort("lease-lost");
+    else if (r.cancelRequested) abort("cancelled");
+  };
+  const hb = setInterval(() => void beat().catch(() => undefined), Math.max(250, leaseMs / 3));
+  void repo.workerHeartbeat(db, workerId, job.id).catch(() => undefined);
   try {
     let result: unknown;
     if (job.type === "action.execute") {
       const { actionId } = job.payload as { actionId: string };
-      result = await executeAction(db, job.workspaceId, actionId, job, { signal, heartbeat: () => repo.heartbeatJob(db, job.id, workerId, leaseMs) });
+      result = await executeAction(db, job.workspaceId, actionId, job, { signal: ac.signal, heartbeat: beat });
     } else {
       throw new Error(`Unknown job type ${job.type}`);
     }
-    await repo.completeJob(db, job.id, result ?? null);
-    log.info("job.succeeded", { jobId: job.id, type: job.type });
-    return { job, ok: true as const };
+    if (ac.signal.aborted) throw ac.signal.reason;
+    const held = await repo.completeJob(db, job.id, workerId, result ?? null);
+    if (!held) log.warn("job.result-discarded", { jobId: job.id, reason: "lease lost before completion" });
+    else log.info("job.succeeded", { jobId: job.id, type: job.type });
+    void repo.recordWorkerOutcome(db, workerId, true).catch(() => undefined);
+    return { job, ok: true, discarded: !held };
   } catch (e) {
-    const outcome = await repo.failJob(db, job.id, (e as Error).message);
-    log.warn("job.failed", { jobId: job.id, type: job.type, attempt: job.attempts, outcome, error: (e as Error).message });
-    return { job, ok: false as const, error: (e as Error).message };
+    const reason = ac.signal.aborted ? (ac.signal.reason as JobAborted).reason : null;
+    const message = (e as Error).message;
+    void repo.recordWorkerOutcome(db, workerId, false).catch(() => undefined);
+    if (reason === "cancelled") {
+      await repo.markJobCancelled(db, job.id, workerId);
+      if (job.type === "action.execute") await settleAbandonedAction(db, job.workspaceId, (job.payload as { actionId: string }).actionId, "cancelled");
+      log.info("job.cancelled", { jobId: job.id });
+      return { job, ok: false, error: message, outcome: "cancelled" };
+    }
+    if (reason === "lease-lost") {
+      log.warn("job.lease-lost", { jobId: job.id });
+      return { job, ok: false, error: message, outcome: "lease-lost" };
+    }
+    const outcome = await repo.failJob(db, job.id, workerId, message);
+    log.warn("job.failed", { jobId: job.id, type: job.type, attempt: job.attempts, outcome: outcome ?? "lease-lost", error: message });
+    return { job, ok: false, error: message, outcome: outcome ?? "lease-lost" };
   } finally {
     clearInterval(hb);
+    signal?.removeEventListener("abort", onStop);
+    void repo.workerHeartbeat(db, workerId, null).catch(() => undefined);
   }
 }
 
 export async function runWorker(o: WorkerOptions) {
   const log = o.logger ?? createLogger({ component: "worker", workerId: o.workerId });
+  const tickEvery = o.tickEveryMs ?? 60_000;
+  if (o.register !== false) await repo.registerWorker(o.db, { id: o.workerId, hostname: hostname(), pid: process.pid, jobTypes: [...JOB_TYPES], version: o.version ?? "0.1.0" });
   let lastTick = 0;
   log.info("worker.start");
   while (!o.signal.aborted) {
     o.onHeartbeat?.();
     try {
-      if (Date.now() - lastTick > (o.tickEveryMs ?? 60_000)) {
+      await repo.workerHeartbeat(o.db, o.workerId, null);
+      if (Date.now() - lastTick > tickEvery) {
         lastTick = Date.now();
-        const proposed = await tick(o.db);
-        if (proposed.length) log.info("autopilot.tick", { proposed: proposed.length });
+        // Only the lease holder schedules; the lease outlives one interval so a crashed holder is replaced.
+        if (await repo.acquireLease(o.db, SCHEDULER_LEASE, o.workerId, tickEvery * 2)) {
+          const proposed = await tick(o.db);
+          if (proposed.length) log.info("autopilot.tick", { proposed: proposed.length });
+        }
       }
       const r = await runOnce(o.db, o.workerId, o.leaseMs, o.signal, log);
-      if (!r) await new Promise((res) => setTimeout(res, o.pollMs ?? 1000));
+      if (!r) await sleep(o.pollMs ?? 1000, o.signal);
     } catch (e) {
       log.error("worker.loop-error", { error: (e as Error).message });
-      await new Promise((res) => setTimeout(res, 5000));
+      await sleep(5000, o.signal);
     }
   }
+  await repo.releaseLease(o.db, SCHEDULER_LEASE, o.workerId).catch(() => undefined);
+  if (o.register !== false) await repo.stopWorker(o.db, o.workerId).catch(() => undefined);
   log.info("worker.stop");
+}
+
+function sleep(ms: number, signal: AbortSignal) {
+  return new Promise<void>((res) => {
+    const t = setTimeout(done, ms);
+    function done() { clearTimeout(t); signal.removeEventListener("abort", done); res(); }
+    signal.addEventListener("abort", done, { once: true });
+  });
 }

@@ -15,7 +15,6 @@
     "@sitesense/duplicate-sense": "workspace:*",
     "@sitesense/policies": "workspace:*",
     "@sitesense/autopilot": "workspace:*",
-    "@sitesense/database": "workspace:*",
-    "@sitesense/auth": "workspace:*"
+    "@sitesense/database": "workspace:*"
   }
 }

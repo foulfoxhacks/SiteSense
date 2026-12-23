@@ -1,12 +1,18 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { sql } from "drizzle-orm";
 import * as repo from "@sitesense/database";
-import { freshDb, seedWorkspace } from "./helpers";
+import { freshDb, seedWorkspace, TEST_PG_URL } from "./helpers";
 
 let h: Awaited<ReturnType<typeof freshDb>>;
 beforeAll(async () => { h = await freshDb(); });
 afterAll(async () => { await h.close(); });
 
 describe("migrations", () => {
+  it("run on the configured driver", async () => {
+    expect(h.driver).toBe(TEST_PG_URL ? "postgres" : "pglite");
+    const v = await h.db.execute<{ v: string }>(sql`SELECT version() AS v`);
+    expect(String(v.rows[0]?.v)).toMatch(/PostgreSQL/);
+  });
   it("apply cleanly and are idempotent", async () => {
     expect(await repo.pendingMigrations(h.db)).toEqual([]);
     expect(await repo.migrate(h.db)).toEqual([]);
@@ -66,13 +72,13 @@ describe("job queue", () => {
     const c1 = await repo.claimJob(h.db, "w1", 60_000, ["test.job"]);
     expect(c1?.id).toBe(j.id);
     expect(await repo.claimJob(h.db, "w2", 60_000, ["test.job"])).toBeNull();
-    expect(await repo.failJob(h.db, j.id, "boom")).toBe("retry");
+    expect(await repo.failJob(h.db, j.id, "w1", "boom")).toBe("retry");
     // Backoff: not claimable immediately.
     expect(await repo.claimJob(h.db, "w2", 60_000, ["test.job"])).toBeNull();
     await h.db.update(repo.schema.jobs).set({ runAt: new Date(Date.now() - 1000) });
     const c2 = await repo.claimJob(h.db, "w2", 60_000, ["test.job"]);
     expect(c2?.attempts).toBe(2);
-    expect(await repo.failJob(h.db, j.id, "boom again")).toBe("dead");
+    expect(await repo.failJob(h.db, j.id, "w2", "boom again")).toBe("dead");
   });
   it("reclaims a job whose worker crashed (lease expired)", async () => {
     const s = await seedWorkspace(h);

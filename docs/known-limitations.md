@@ -4,7 +4,8 @@
 
 - **No JavaScript rendering.** Pages are audited as served. Sites that build their content in the browser show up as thin or empty.
 - **Performance checks are indicators, not measurements.** The checks are document size, render-blocking tags and the fetch time of one request. No Lighthouse, Core Web Vitals or field data.
-- **PostgreSQL deployments are untested.** All tests and end-to-end runs so far used embedded PGlite, which runs the same SQL and migrations. The `postgres://` driver path, the separate worker process and multi-worker `SKIP LOCKED` behaviour have not been run against a real PostgreSQL server. Do that before relying on them.
+- **PostgreSQL is verified locally only.** The full test suite and a multi-worker end-to-end run (including a worker crash) pass on PostgreSQL 17.12 on the development machine. No managed or remote PostgreSQL service, or other major version, has been tested.
+- **Crash takeover waits for the lease.** When a worker dies, its job moves to another worker after the lease expires (60 s by default).
 - **Embedded database is single-process.** With PGlite, only one SiteSense process can use the data directory, and the worker runs inside the web app. Use PostgreSQL for separate or multiple workers.
 - **Audit titles are stored at crawl time.** Wording changes to checks show up only after the next crawl or re-analysis.
 - **CSP allows inline scripts and styles** (no nonces yet).

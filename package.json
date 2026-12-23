@@ -13,7 +13,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "sitesense": "tsx packages/cli/src/bin.ts",
     "dev": "pnpm --filter @sitesense/web dev",
-    "db:generate": "drizzle-kit generate --config packages/database/drizzle.config.ts"
+    "db:generate": "tsx scripts/generate-migration.ts",
+    "pg:server": "tsx scripts/pg-test-server.ts",
+    "e2e:multiworker": "tsx scripts/e2e-multiworker.ts"
   },
   "devDependencies": {
     "@sitesense/autopilot": "workspace:*",
@@ -24,7 +26,11 @@
     "@sitesense/policies": "workspace:*",
     "@sitesense/site-audit": "workspace:*",
     "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
+    "drizzle-orm": "^0.45.4",
+    "embedded-postgres": "17.12.0-beta.19",
+    "pg": "^8.23.1",
     "tsx": "^4.23.16",
     "typescript": "^6.0.3",
     "vitest": "^5.1.2"

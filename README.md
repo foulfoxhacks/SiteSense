@@ -55,6 +55,7 @@ pnpm sitesense reports export --type findings --format csv --out findings.csv
 - [API](docs/api.md)
 - [Capability matrix](docs/capability-matrix.md)
 - [Known limitations and continuation point](docs/known-limitations.md)
+- [Development memory: state, roadmap, handoff](docs/autonomous-development/SESSION_HANDOFF.md)
 
 ## Development
 
