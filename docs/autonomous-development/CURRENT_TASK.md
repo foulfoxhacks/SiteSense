@@ -1,15 +1,12 @@
 # Current task
 
-**Cycle 6: API tests** (NEXT_ACTIONS item 1). Not started; selected as next.
+**Cycle 7: SMTP email notifications** (NEXT_ACTIONS item 1). Not started; selected as next.
 
 Acceptance criteria:
-- Tests that call the `/api/v1` Next route handlers directly with real API keys against a fresh database:
-  - missing or invalid key → 401
-  - revoked key → 401
-  - a key without the needed scope → 403
-  - workspace isolation (a key never sees another workspace's websites, crawls or findings)
-  - the rate limit returns 429 with `Retry-After`
-  - CSV and JSON exports have the right content types and escape formula-leading cells
-  - crawl creation goes through the AutoPilot policy
-- The tests run in CI on PGlite and PostgreSQL 16/17.
-- Close SECURITY_REVIEW S-6 and KNOWN_ISSUES 5 when they pass.
+- An `smtp` provider on the integration contract. It replaces the planned entry in `packages/integrations/src/registry.ts`.
+  - Config: host, port, TLS mode, username, password (encrypted in the generic store), from address and recipients.
+  - Validation: refuses private hosts unless the connection opts in, like webhooks.
+- Delivery runs as fabric jobs (`email.deliver`), with retries and the same notification events and subscriptions as webhooks.
+- Health comes from real results: a connection check (EHLO + AUTH) on "Check now", and the last delivery outcome.
+- Tested against a local SMTP sink started inside the test. No external mail is sent; sending to real recipients is an external action and stays with the user.
+- No new runtime dependency unless it is clearly justified. A minimal SMTP client over `node:net`/`node:tls` is preferred.

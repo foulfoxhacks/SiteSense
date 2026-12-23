@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 const err = { $ref: "#/components/schemas/Error" };
 const resp = (desc: string) => ({ description: desc, content: { "application/json": { schema: { type: "object" } } } });
-const errs = { "401": { description: "Missing or invalid credentials", content: { "application/json": { schema: err } } }, "403": { description: "Missing scope", content: { "application/json": { schema: err } } }, "429": { description: "Rate limited (120 requests/minute per key)" } };
+const errs = { "400": { description: "Invalid id or query parameter", content: { "application/json": { schema: err } } }, "401": { description: "Missing or invalid credentials", content: { "application/json": { schema: err } } }, "403": { description: "Missing scope", content: { "application/json": { schema: err } } }, "429": { description: "Rate limited (120 requests/minute per key)" } };
 const idParam = (name: string) => ({ name, in: "path", required: true, schema: { type: "string", format: "uuid" } });
 
 const spec = {
@@ -19,7 +19,7 @@ const spec = {
     "/websites/{id}/crawls": { post: { summary: "Request a crawl", description: "Scope: crawl.run. Subject to policies and budgets; returns the AutoPilot action and its authorization decision.", parameters: [idParam("id")], responses: { "202": resp("Action created"), "403": resp("Refused by policy or budget"), "404": resp("Not found") } } },
     "/crawls": { get: { summary: "List crawls", description: "Scope: audit.read", parameters: [{ name: "websiteId", in: "query", schema: { type: "string", format: "uuid" } }], responses: { "200": resp("Crawls"), ...errs } } },
     "/crawls/{id}/findings": { get: { summary: "Audit findings for a crawl", description: "Scope: audit.read", parameters: [idParam("id"), { name: "format", in: "query", schema: { enum: ["json", "csv"] } }, { name: "severity", in: "query", schema: { enum: ["critical", "high", "medium", "low", "info"] } }, { name: "state", in: "query", schema: { enum: ["new", "persisting", "resolved"] } }], responses: { "200": resp("Findings with provenance"), ...errs } } },
-    "/crawls/{id}/sitemap.xml": { get: { summary: "XML sitemap of indexable pages", parameters: [idParam("id")], responses: { "200": { description: "sitemaps.org XML" } } } },
+    "/crawls/{id}/sitemap.xml": { get: { summary: "XML sitemap of indexable pages", description: "Scope: audit.read", parameters: [idParam("id")], responses: { "200": { description: "sitemaps.org XML" }, ...errs } } },
     "/actions/{id}": { get: { summary: "AutoPilot action with event history", description: "Scope: project.read", parameters: [idParam("id")], responses: { "200": resp("Action"), ...errs } } },
   },
 };

@@ -2,8 +2,8 @@
 
 In order. Each is sized for one development cycle.
 
-1. **API tests** (CURRENT_TASK.md).
-2. **SMTP email notifications** as the second provider on the integration contract (it is listed as planned in the registry). Tested against a local SMTP sink.
+1. **SMTP email notifications** (CURRENT_TASK.md).
+2. **Shared rate limiter in the database**: closes S-5 (login limits per replica) and S-11 (unthrottled invalid keys).
 3. **Key rotation command** for `SITESENSE_SECRET_KEY` (known issue 9), now that credentials have one storage path per provider.
 4. **Per-provider rate quotas** on the fabric.
 5. **Nonce-based CSP** (S-2).

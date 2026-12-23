@@ -31,3 +31,11 @@ export async function authorize(req: Request, perm: Permission): Promise<ApiCont
 }
 
 export const isUuid = (s: string) => /^[0-9a-f-]{36}$/i.test(s);
+
+/** Reads an optional query parameter restricted to known values; invalid values are reported, never ignored. */
+export function enumParam<T extends string>(sp: URLSearchParams, name: string, allowed: readonly T[]): { value?: T; error?: NextResponse } {
+  const v = sp.get(name);
+  if (v === null || v === "") return {};
+  if (!(allowed as readonly string[]).includes(v)) return { error: apiError(400, "invalid_parameter", `${name} must be one of: ${allowed.join(", ")}`) };
+  return { value: v as T };
+}

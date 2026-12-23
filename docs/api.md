@@ -12,6 +12,18 @@ The base path is `/api/v1`, and the machine-readable document is at `/api/v1/ope
 | GET | `/crawls/{id}/sitemap.xml` | `audit.read` | XML sitemap of indexable 200 pages from the crawl. |
 | GET | `/api/health` | none | Health of the database, queue and worker. |
 
+Status codes:
+
+| Code | `error.code` | When |
+|---|---|---|
+| 400 | `invalid_id`, `invalid_parameter` | A path id is not a UUID, or a query value is not one of the documented values. Unknown values are rejected, never ignored. |
+| 401 | `unauthorized` | No key, or the key is unknown or revoked. |
+| 403 | `forbidden` | The key lacks the endpoint's scope. On `POST /websites/{id}/crawls`, a 403 with a `data` body instead means AutoPilot policy refused the crawl; `data.authorization.reasons` says why. |
+| 404 | `not_found` | The resource does not exist in the key's workspace. Resources of other workspaces are reported the same way. |
+| 429 | `rate_limited` | More than 120 requests in a minute with one key. `Retry-After` gives the seconds to wait. |
+
+CSV cells starting with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'`, so spreadsheets do not run them as formulas.
+
 Limits are 120 requests per minute per key. Exceeding them returns `429` with `Retry-After`.
 
 ```sh

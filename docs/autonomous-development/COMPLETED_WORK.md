@@ -2,6 +2,32 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 6 (2026-12-23): API tests
+
+- `apps/web/test/api.test.ts` (14 tests) calls the real `/api/v1` route handlers with real API keys against a fresh database. Vitest aliases `@/`, `server-only` and `next/server` so the web app's code runs unmodified.
+- Covered:
+  - 401 for missing, unknown and revoked keys
+  - 403 per scope; management scopes on a key grant nothing
+  - workspace isolation: lists are filtered, and other workspaces' crawls, sitemaps, actions and websites return 404
+  - 400 for non-UUID ids
+  - findings JSON with provenance
+  - formula-safe CSV with correct headers
+  - the XML sitemap
+  - crawl requests through AutoPilot, followed via `/actions/{id}`
+  - 429 with `Retry-After` after 120 requests per key, without affecting other keys
+- OpenAPI consistency tests:
+  - The documented paths must equal the route files on disk.
+  - Each endpoint's documented scope must be both sufficient and necessary.
+- Fixes found by the tests:
+  - Invalid `websiteId`, `severity`, `state` and `format` values were silently ignored. A typo in `websiteId` returned every crawl. They now return 400 `invalid_parameter`.
+  - The sitemap endpoint's scope was undocumented in OpenAPI.
+  - 400 was missing from the OpenAPI error responses.
+- Checked that the tests catch regressions:
+  - Removing the scope check made 2 tests fail.
+  - Restoring the old routes made the parameter test fail.
+- Security notes from the review: S-10 (keys not tied to the creator's current role; latent) and S-11 (invalid keys not rate limited; low).
+- Verified: 90/90 tests on PGlite and PostgreSQL 17.12; typecheck clean; web build (which now also typechecks the web tests) ok.
+
 ## Cycle 5 (2026-12-23): integration framework contract
 
 - New package `@sitesense/integrations`:

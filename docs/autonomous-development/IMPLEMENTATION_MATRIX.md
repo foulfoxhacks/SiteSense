@@ -28,7 +28,7 @@ Code existing is not completion.
 | PostgreSQL support | integration verified | full suite + e2e on PostgreSQL 17.12 (local, Windows). No managed or remote server tested |
 | PGlite embedded mode | integration verified | default; web + embedded worker |
 | Auth, RBAC, API keys, audit log | tested | `tests/database.test.ts`; UI login verified |
-| REST API + OpenAPI | implemented | routes return 200 in manual checks; no automated API tests |
+| REST API v1 + OpenAPI | implemented, verified | `apps/web/test/api.test.ts`: auth, scopes, isolation, 400/404/429, CSV safety, OpenAPI matches routes and scopes |
 | Backup / restore | tested | round trip on both drivers; table-coverage guard test |
 | Recovery supervisor | integration verified | killed web process, restarted with incident record |
 | Web dashboard | integration verified | all routes render; 320px and 1440px checked; light theme and focus checked |
