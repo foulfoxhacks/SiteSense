@@ -11,4 +11,4 @@ In order. Each is sized for one development cycle.
 
 Approvals needed from the user (prepared, not blocking):
 - Credentials for Search Console, Bing, GA4 and the Anthropic API (see INTEGRATION_STATUS.md).
-- Whether to merge `dev/adp` into `master`.
+- (Done 2026-12-23: `dev/adp` fast-forwarded into `master` at c264513; CI green on master, run 51283083327.)
