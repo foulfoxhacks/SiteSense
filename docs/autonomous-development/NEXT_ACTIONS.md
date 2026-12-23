@@ -1,5 +1,8 @@
 # Next actions
 
+Phase E1 (production verification), in order: multi-process workers under contention and hard-kill recovery (cycle 28), the Docker rendering image in CI and systemd unit verification, MCP from separate processes, email against a local SMTP sink. Then E2 (plugin isolation).
+
+
 Phase D (cycles 23 to 26) is done. Candidates without credentials:
 1. A Plugins page in the app (loaded plugins, their checks and last errors; `listLoadedPlugins`, `listAuditChecks` exist).
 2. MCP: resources and prompts (only tools exist now); test with a third-party MCP client once the user chooses one.

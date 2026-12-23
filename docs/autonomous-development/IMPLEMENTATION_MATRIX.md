@@ -25,12 +25,12 @@ Code existing is not completion.
 | Execution Fabric: cooperative cancellation | tested | autopilot test cancels a running crawl; UI "Stop" control has not been clicked in a browser |
 | Execution Fabric: worker registry + scheduler lease | integration verified | registry showed killed workers as lost; lease tests |
 | Execution Fabric: per-provider quotas | implemented, verified | `tests/quotas.test.ts`: one worker, 16 concurrent claimers on 4 PostgreSQL connections, window reset, retries count, with concurrency keys, a claim in flight on another connection (fails if the claim lock is removed); webhook and email deliveries carry per-connection quotas |
-| PostgreSQL support | integration verified | full suite + e2e on PostgreSQL 17.12 (local, Windows). No managed or remote server tested |
+| PostgreSQL support | integration verified | full suite + e2e on PostgreSQL 17.12 (local, Windows) and PostgreSQL 16/17 in CI; upgrades from every earlier schema version with data, failing-migration rollback and concurrent migrations (`tests/pg-verification.test.ts`, cycle 27). No managed or remote server tested |
 | PGlite embedded mode | integration verified | default; web + embedded worker |
 | Auth, RBAC, API keys, audit log | tested | `tests/database.test.ts`; UI login verified |
 | Shared rate limits (sign-in, API keys, invalid keys) | implemented, verified | `tests/rate-limit.test.ts` (two connections on PostgreSQL, 40 concurrent hits), `apps/web/test/login.test.ts`, `apps/web/test/api.test.ts`; 429 + Retry-After seen in the running app |
 | REST API v1 + OpenAPI | implemented, verified | `apps/web/test/api.test.ts`: auth, scopes, isolation, 400/404/429, CSV safety, OpenAPI matches routes and scopes |
-| Backup / restore | tested | round trip on both drivers; table-coverage guard test |
+| Backup / restore | integration verified | round trip on both drivers; table-coverage guard test; cycle 27: all 48 tables compared by row count and row hash after restoring a database with a real crawl, re-backup stable, forced restore from damaged, truncated, foreign-table or other-schema files changes nothing |
 | Recovery supervisor | integration verified | killed web process, restarted with incident record |
 | Web dashboard | integration verified | all routes render; 320px and 1440px checked; light theme and focus checked |
 | CLI | integration verified | init/doctor/crawl/audit/reports/backup/restore/users on real data; `secrets rotate`/`generate` run end to end on a fresh embedded database (dry run, wrong key, rotation, `--write-env`) |

@@ -6,8 +6,11 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 350/350 pass without Chromium (7 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 26) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 352/352 pass without Chromium (5 rendering tests skipped) (cycle 26) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 370/370 pass without Chromium (8 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 27) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 373/373 pass without Chromium (5 rendering tests skipped) (cycle 27) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Schema upgrades from every earlier version, with data | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
+| Concurrent migrations (six connections, one database) | passed on PostgreSQL 17.12 after a fix (cycle 27) | `tests/pg-verification.test.ts` |
+| Backup → restore → compare every table (counts and row hashes) | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |

@@ -2,6 +2,10 @@
 
 Read this first in a new session. Never rely on memory of a previous session; the repository is the state.
 
+## Phase E (started 2026-12-23)
+
+Phase E1 (production verification) is in progress; see MASTER_ROADMAP.md, "Phase E", and CURRENT_TASK.md. Cycle 27 verified PostgreSQL upgrades from every schema version, concurrent migrations (fixed a start-up race) and backup/restore integrity.
+
 ## Status at the end of Phase D (2026-12-23)
 
 Phase D (roadmap 19 to 22) is done as far as credentials allow; see CURRENT_STATE.md, "Whole-project status". In short:

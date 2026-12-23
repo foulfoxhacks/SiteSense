@@ -41,6 +41,23 @@ Also finished in Phase A: a shared database rate limiter, `sitesense secrets rot
 21. Done (verified on fixture projects; Next.js previews are source-level because building would run project code, and WordPress needs a staging site): Digital Twin (preview environments) for changes before they go live.
 22. Done (MCP server verified with the official MCP client in-process, over HTTP through the route handler and over stdio as a child process; plugin SDK verified with the example plugin, including a live crawl in the running app; plugins have no sandbox, by design and documented): MCP server and plugin SDK, scoped by the same RBAC. `@sitesense/mcp` on the official SDK v2: nine tools (seven read; `crawl_start` through AutoPilot policy; `remediation_propose`, which never approves), API-key authentication with per-call scope checks, an audit row per call, Streamable HTTP at `/api/mcp` (stateless, Origin and size checks, shared API rate limits) and stdio via `sitesense mcp`. `@sitesense/plugins`: `definePlugin`, `loadPlugins` from `SITESENSE_PLUGIN_DIR` (web, worker, mcp), audit checks (namespaced, failures isolated), providers and adapters (built-ins cannot be replaced), rollback of a failed setup, trust warning; example plugin `examples/plugins/placeholder-text`.
 
+## Phase E: Production validation, security hardening and autonomous operations (in progress)
+
+Continues from the Phase D state without rewriting working systems. Verification levels are kept apart in every record: locally tested, simulated (mock), externally verified, production verified.
+
+- **E1 Production verification** (in progress):
+  1. Done (cycle 27): real PostgreSQL: upgrades from every earlier schema version with data, migration rollback, concurrent migrations (defect found and fixed), backup/restore integrity of every table, damaged-file restores.
+  2. Multiple worker processes under contention against one PostgreSQL (leases, fencing, idempotency and concurrency keys; each side effect exactly once).
+  3. Queue recovery after hard termination of a worker mid-job.
+  4. Docker image with JavaScript rendering, built and smoke-tested in CI.
+  5. systemd units verified with `systemd-analyze verify`.
+  6. MCP server driven by the official client from separate processes (stdio and HTTP).
+  7. Email against a local SMTP sink; real delivery needs the user's provider (INTEGRATION_STATUS.md).
+- **E2 Plugin isolation**: run plugins outside the server process with a capability API; a prerequisite for third-party plugins.
+- **E3 Remediation reliability and persistent previews**: site-level verification after apply; previews that survive worker restarts.
+- **E4 Integration expansion**: real authorization, capability detection, connection tests, rate-limit and retry handling, revocation for each provider; simulated services only in tests.
+- **E5 Framework adapters**: Next.js (beyond metadata strings), Astro, WordPress, Cloudflare Workers and Pages, Express, Nuxt, SvelteKit, each with integration tests and a capability matrix.
+
 ## Continuous
 
 Accessibility and responsive checks on every new screen, security review per cycle, docs kept in step with the capability matrix.
