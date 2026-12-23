@@ -1,13 +1,47 @@
-/** Fixed-window in-memory rate limiter (per process). Adequate for a single-node self-hosted deployment. */
-const buckets = new Map<string, { count: number; resetAt: number }>();
+import "server-only";
+import * as repo from "@sitesense/database";
+import { db } from "./db";
 
-export function rateLimit(key: string, limit: number, windowMs: number): { ok: boolean; retryAfterSec: number } {
-  const now = Date.now();
-  const b = buckets.get(key);
-  if (!b || b.resetAt < now) {
-    buckets.set(key, { count: 1, resetAt: now + windowMs });
-    return { ok: true, retryAfterSec: 0 };
-  }
-  b.count++;
-  return { ok: b.count <= limit, retryAfterSec: Math.ceil((b.resetAt - now) / 1000) };
+/**
+ * Rate limits shared by every web replica: fixed windows counted in the database
+ * (repo.rateLimitHit), so running several web processes does not multiply the limits.
+ */
+export const LIMITS = {
+  /** Sign-in attempts per client address and email. */
+  login: { limit: 8, windowMs: 15 * 60_000 },
+  /** Requests per valid API key. */
+  apiKey: { limit: 120, windowMs: 60_000 },
+  /** Sign-in attempts per email from all addresses (addresses can be forged without a reverse proxy). */
+  loginPerEmail: { limit: 30, windowMs: 15 * 60_000 },
+  /** Requests with an unknown or revoked API key, per client address. */
+  invalidApiKey: { limit: 30, windowMs: 10 * 60_000 },
+  /** Requests with an unknown or revoked API key from all addresses together. */
+  invalidApiKeyGlobal: { limit: 1000, windowMs: 10 * 60_000 },
+} as const;
+
+/** Counts one hit. Old counters are pruned now and then so the table stays small. */
+export async function rateLimit(key: string, limit: number, windowMs: number): Promise<{ ok: boolean; retryAfterSec: number }> {
+  const d = await db();
+  const r = await repo.rateLimitHit(d, key, limit, windowMs);
+  if (Math.random() < 0.01) void repo.pruneRateLimits(d).catch(() => undefined);
+  return { ok: r.ok, retryAfterSec: r.retryAfterSec };
+}
+
+/** True when `key` has already used up `limit` in its window (does not count a hit). */
+export async function rateLimited(key: string, limit: number): Promise<{ limited: boolean; retryAfterSec: number }> {
+  const r = await repo.rateLimitExceeded(await db(), key, limit);
+  return { limited: r.exceeded, retryAfterSec: r.retryAfterSec };
+}
+
+/**
+ * The client address for rate limiting: the last X-Forwarded-For entry (the one your reverse proxy
+ * added; earlier entries are set by the client and can be forged), else X-Real-IP, else "unknown".
+ * Next.js fills X-Forwarded-For with the socket address only when the request has none, so without
+ * a reverse proxy a client can choose its address. The limits that do not depend on the address
+ * (per email, global) cover that case.
+ */
+export function clientIp(headers: Headers): string {
+  const xff = headers.get("x-forwarded-for");
+  const last = xff?.split(",").map((s) => s.trim()).filter(Boolean).at(-1);
+  return (last || headers.get("x-real-ip")?.trim() || "unknown").slice(0, 64);
 }

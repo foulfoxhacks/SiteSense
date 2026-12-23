@@ -1,10 +1,10 @@
 # Current task
 
-**Cycle 8: Shared rate limiter in the database** (NEXT_ACTIONS item 1). Not started; selected as next.
+**Cycle 9: Key rotation command** (NEXT_ACTIONS item 1). Not started; selected as next.
 
 Acceptance criteria:
-- `apps/web/lib/rate-limit.ts` keeps its counters in PostgreSQL/PGlite instead of process memory, so login and API-key limits hold across web replicas (closes SECURITY_REVIEW S-5).
-- Requests with an invalid or revoked API key are limited per client IP (closes S-11), and the limit returns 429 with `Retry-After`.
-- `apps/web/test/api.test.ts` keeps passing.
-- New tests: two "replicas" (two database connections) share one limit; windows reset; separate keys do not affect each other.
-- Old counter rows are cleaned up so the table does not grow without bound.
+- `sitesense secrets rotate` re-encrypts every stored credential from the old key to a new key in one transaction: webhook secrets (`webhooks.secret_envelope`) and integration credentials (`integrations.credential_envelope`, which now include SMTP passwords).
+- The old key comes from `SITESENSE_SECRET_KEY`; the new key from a flag or environment variable, never echoed. A dry-run mode decrypts everything with the old key and reports counts without writing.
+- If any credential cannot be decrypted with the old key, nothing is changed and the command says which records failed.
+- A test rotates real records and proves they decrypt with the new key only; a test proves a bad old key changes nothing.
+- docs/configuration.md documents the procedure (closes KNOWN_ISSUES 9).

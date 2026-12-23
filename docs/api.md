@@ -20,11 +20,11 @@ Status codes:
 | 401 | `unauthorized` | No key, or the key is unknown or revoked. |
 | 403 | `forbidden` | The key lacks the endpoint's scope. On `POST /websites/{id}/crawls`, a 403 with a `data` body instead means AutoPilot policy refused the crawl; `data.authorization.reasons` says why. |
 | 404 | `not_found` | The resource does not exist in the key's workspace. Resources of other workspaces are reported the same way. |
-| 429 | `rate_limited` | More than 120 requests in a minute with one key. `Retry-After` gives the seconds to wait. |
+| 429 | `rate_limited` | More than 120 requests in a minute with one key, or too many requests with invalid keys from one address (30 per 10 minutes) or from everywhere (1000 per 10 minutes). `Retry-After` gives the seconds to wait. |
 
 CSV cells starting with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'`, so spreadsheets do not run them as formulas.
 
-Limits are 120 requests per minute per key. Exceeding them returns `429` with `Retry-After`.
+Limits are 120 requests per minute per key. Exceeding them returns `429` with `Retry-After`. Limits are stored in the database and shared by all web processes.
 
 ```sh
 curl -H "Authorization: Bearer $SITESENSE_KEY" http://localhost:3000/api/v1/websites

@@ -364,6 +364,13 @@ export const emailDeliveries = pgTable("email_deliveries", {
   deliveredAt: timestamp("delivered_at", { withTimezone: true }),
 }, (t) => [index("email_deliveries_conn").on(t.integrationId, t.createdAt), index("email_deliveries_ws").on(t.workspaceId, t.createdAt)]);
 
+/** Fixed-window rate-limit counters shared by every web replica. `key` is a SHA-256 of the limit name, so no email or IP is stored. */
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+}, (t) => [index("rate_limits_reset").on(t.resetAt)]);
+
 /** Named leases: exactly one holder at a time (for example the AutoPilot scheduler across many workers). */
 export const leases = pgTable("leases", {
   name: text("name").primaryKey(),

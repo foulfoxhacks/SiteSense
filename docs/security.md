@@ -2,7 +2,7 @@
 
 ## Accounts and sessions
 
-- Passwords are hashed with scrypt and must be at least 10 characters. Sign-in is rate-limited to 8 attempts per 15 minutes per address and email, and does the same amount of work for unknown users.
+- Passwords are hashed with scrypt and must be at least 10 characters. Sign-in is rate-limited to 8 attempts per 15 minutes per address and email, and 30 per 15 minutes per email from all addresses. It does the same amount of work for unknown users.
 - Session tokens are random. Only their SHA-256 hash is stored, and they expire after 7 days. Cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production.
 - Roles are owner, admin, editor and viewer. Each permission check happens on the server, per workspace.
 
@@ -11,6 +11,11 @@
 - A key is shown once. Only its hash is stored. Keys carry explicit scopes and can be revoked.
 - A key can never hold `policy.manage` or `user.manage`, whatever scopes are requested.
 - Requests are limited to 120 per minute per key.
+- Requests with an unknown or revoked key are limited to 30 per 10 minutes per client address (after that the address gets `429` without its key being looked up) and 1000 per 10 minutes from all addresses together.
+
+## Rate limits and client addresses
+
+All limits are counted in the database, so they hold however many web processes run. The client address is the last `X-Forwarded-For` entry. Run SiteSense behind a reverse proxy that sets that header (for example nginx with `proxy_set_header X-Forwarded-For $remote_addr;`). Without a proxy, clients can send their own `X-Forwarded-For` and pick their address; the per-email and all-address limits still apply.
 
 ## Agents and policy
 

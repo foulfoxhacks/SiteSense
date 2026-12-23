@@ -52,6 +52,10 @@ With PostgreSQL the worker (`apps/worker`) runs as its own process, and you can 
 
 Set `WORKER_HEALTH_PORT` to expose each worker's liveness over HTTP.
 
+## Reverse proxy
+
+Put SiteSense behind a reverse proxy (nginx, Caddy, Traefik) for TLS. Rate limits key on the client address in the last `X-Forwarded-For` entry, so make the proxy set it, for example `proxy_set_header X-Forwarded-For $remote_addr;` in nginx. See [security.md](security.md#rate-limits-and-client-addresses).
+
 ## Backups
 
 ```sh

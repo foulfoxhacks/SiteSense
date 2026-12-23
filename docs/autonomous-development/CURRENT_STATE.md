@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 107/107 pass | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 107/107 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 117/117 pass | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 117/117 pass | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -36,6 +36,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **Email (SMTP)**: notifications as plain-text email through the workspace's own SMTP server. STARTTLS or TLS with certificate checks, AUTH PLAIN/LOGIN, retries, SSRF checks, auto-disable, real connection checks, a delivery log and a settings page.
 - **Integration framework**: one provider contract with a registry, audited lifecycle, stored health checks and encrypted credentials. Webhooks and SMTP are connectable; the other 24 are listed as planned with what they need.
 - **Packaging**: Docker image and compose stack (verified in CI), CI workflow; systemd units unverified.
+- **Rate limits** in the database, shared by all web processes: sign-in (per address and email, and per email), API keys, and invalid keys (per address and overall).
 - **Platform**: auth, four roles, workspaces, scoped API keys, audit log, REST API + OpenAPI, CSV/JSON exports, logical backup/restore, recovery supervisor, web dashboard, CLI.
 
 ## What does not exist yet

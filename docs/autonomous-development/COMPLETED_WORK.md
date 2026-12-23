@@ -2,6 +2,15 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 8 (2026-12-23): shared rate limits in the database
+
+- Migration `0005_shared_rate_limits`: `rate_limits` table (excluded from backups). `repo.rateLimitHit` is one atomic fixed-window upsert; `rateLimitExceeded` checks without counting; `pruneRateLimits` removes ended windows. Limit names are stored as SHA-256 hashes.
+- `apps/web/lib/rate-limit.ts` now counts in the database, so limits hold across web replicas (closes S-5). Limits are named in one `LIMITS` table.
+- Invalid API keys: 30 per 10 minutes per client address, then 429 before any key lookup, and 1000 per 10 minutes from all addresses (closes S-11).
+- Found while verifying in the running app: Next.js fills `X-Forwarded-For` only when the request has none, so a client talking to SiteSense directly can choose its address; a forged header got its own bucket. Changes: the client address is now the last `X-Forwarded-For` entry (the proxy's), and limits that do not depend on the address were added (30 sign-ins per email from all addresses; the all-address invalid-key cap). Docs say to run behind a reverse proxy that sets the header (S-15).
+- Tests: two connections sharing one limit on PostgreSQL, 40 concurrent hits with no lost count, window reset, hashing and pruning; API tests for the per-address and all-address invalid-key limits and a key whose window another replica used up; a new sign-in test for both login limits.
+- Verified: 117/117 tests on PGlite and PostgreSQL 17.12; typecheck clean; web build ok; in the running app the 31st invalid key from one address got 429 with Retry-After.
+
 ## Cycle 7 (2026-12-23): SMTP email notifications
 
 - **SMTP client** (`packages/core/src/smtp.ts`, no new dependency): EHLO, STARTTLS, implicit TLS, AUTH PLAIN/LOGIN, MAIL/RCPT/DATA, QUIT; multi-line replies; timeouts; partial recipient refusals reported. Passwords only over verified TLS, no STARTTLS downgrade. Connects to the address the SSRF check approved (`resolvePublicHost`, factored out of `assertPublicUrl`). Header values are checked for CR/LF; non-ASCII subjects are RFC 2047 encoded; body is base64 UTF-8.

@@ -224,4 +224,35 @@ describe("rate limiting", () => {
     // Other keys are unaffected.
     expect((await websites.GET(req("/websites", A.key))).status).toBe(200);
   });
+
+  it("limits invalid keys per client address, before any key lookup", async () => {
+    const from = (ip: string, key: string) => req("/websites", key, { headers: { "x-forwarded-for": `198.51.100.7, ${ip}` } });
+    for (let i = 0; i < 30; i++) expect((await websites.GET(from("203.0.113.9", `ss_guess-${i}`))).status).toBe(401);
+    const blocked = await websites.GET(from("203.0.113.9", "ss_guess-31"));
+    expect(blocked.status).toBe(429);
+    expect(Number(blocked.headers.get("retry-after"))).toBeGreaterThan(0);
+    // Once blocked, even a valid key from that address gets no answer about the key.
+    expect((await websites.GET(from("203.0.113.9", A.key))).status).toBe(429);
+    // The forgeable first X-Forwarded-For entry does not matter; another proxy-reported address is unaffected.
+    expect((await websites.GET(from("203.0.113.10", "ss_guess-x"))).status).toBe(401);
+    expect((await websites.GET(from("203.0.113.10", A.key))).status).toBe(200);
+  });
+
+  it("caps invalid keys from all addresses together, so forged addresses do not help", async () => {
+    // Other addresses already sent 999 invalid keys in this window (earlier tests counted some too).
+    let { count } = await repo.rateLimitHit(h.db, "api-invalid:*", 1000, 600_000);
+    while (count < 999) ({ count } = await repo.rateLimitHit(h.db, "api-invalid:*", 1000, 600_000));
+    const forged = (n: number) => req("/websites", `ss_guess-g${n}`, { headers: { "x-forwarded-for": `192.0.2.${n}` } });
+    expect((await websites.GET(forged(1))).status).toBe(401);
+    expect((await websites.GET(forged(2))).status).toBe(429);
+    // Valid keys are still served.
+    expect((await websites.GET(req("/websites", A.key, { headers: { "x-forwarded-for": "192.0.2.3" } }))).status).toBe(200);
+  });
+
+  it("keeps API key limits in the database, shared by every web process", async () => {
+    const { key, record } = await repo.createApiKey(h.db, A.s.workspace.id, "shared", ["project.read"], A.s.user.id);
+    // Another replica already used up this key's window.
+    for (let i = 0; i < 120; i++) await repo.rateLimitHit(h.db, `api:${record.id}`, 120, 60_000);
+    expect((await websites.GET(req("/websites", key))).status).toBe(429);
+  });
 });

@@ -4,7 +4,7 @@ import * as repo from "@sitesense/database";
 import { principalHas, type Permission, type Principal } from "@sitesense/policies";
 import { db } from "./db";
 import { getSession } from "./auth";
-import { rateLimit } from "./rate-limit";
+import { clientIp, LIMITS, rateLimit, rateLimited } from "./rate-limit";
 
 export interface ApiContext { workspaceId: string; principal: Principal }
 
@@ -16,9 +16,19 @@ export function apiError(status: number, code: string, message: string, headers?
 export async function authorize(req: Request, perm: Permission): Promise<ApiContext | NextResponse> {
   const auth = req.headers.get("authorization");
   if (auth?.startsWith("Bearer ")) {
+    // An address that sent too many invalid keys is refused before any key lookup (no guessing feedback).
+    const ipKey = `api-invalid:${clientIp(req.headers)}`;
+    const blocked = await rateLimited(ipKey, LIMITS.invalidApiKey.limit);
+    if (blocked.limited) return apiError(429, "rate_limited", "Too many requests with invalid API keys", { "retry-after": String(blocked.retryAfterSec) });
     const key = await repo.verifyApiKey(await db(), auth.slice(7).trim());
-    if (!key) return apiError(401, "unauthorized", "Invalid or revoked API key");
-    const rl = rateLimit(`api:${key.id}`, 120, 60_000);
+    if (!key) {
+      const bad = await rateLimit(ipKey, LIMITS.invalidApiKey.limit, LIMITS.invalidApiKey.windowMs);
+      const all = await rateLimit("api-invalid:*", LIMITS.invalidApiKeyGlobal.limit, LIMITS.invalidApiKeyGlobal.windowMs);
+      const over = !bad.ok ? bad : !all.ok ? all : null;
+      if (over) return apiError(429, "rate_limited", "Too many requests with invalid API keys", { "retry-after": String(over.retryAfterSec) });
+      return apiError(401, "unauthorized", "Invalid or revoked API key");
+    }
+    const rl = await rateLimit(`api:${key.id}`, LIMITS.apiKey.limit, LIMITS.apiKey.windowMs);
     if (!rl.ok) return apiError(429, "rate_limited", "Too many requests", { "retry-after": String(rl.retryAfterSec) });
     const principal: Principal = { kind: "api_key", id: key.id, scopes: key.scopes };
     if (!principalHas(principal, perm)) return apiError(403, "forbidden", `API key lacks scope ${perm}`);

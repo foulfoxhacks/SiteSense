@@ -893,3 +893,37 @@ export async function lastEmailOutcome(db: Db, workspaceId: string, integrationI
     .orderBy(desc(t.emailDeliveries.createdAt)).limit(1);
   return r ?? null;
 }
+
+// ---- Shared rate limits ----------------------------------------------------------------------
+// Fixed windows in the database, so every web replica counts against the same limit. One atomic
+// upsert per hit: under concurrency PostgreSQL serializes the conflicting rows, so no hit is lost.
+
+export interface RateLimitResult { ok: boolean; count: number; retryAfterSec: number }
+
+/** Counts one hit against `name` and says whether it is within `limit` per `windowMs`. */
+export async function rateLimitHit(db: Db, name: string, limit: number, windowMs: number): Promise<RateLimitResult> {
+  const res = await db.execute(sql`
+    INSERT INTO rate_limits (key, count, reset_at) VALUES (${sha256(name)}, 1, now() + (${windowMs} || ' milliseconds')::interval)
+    ON CONFLICT (key) DO UPDATE SET
+      count = CASE WHEN rate_limits.reset_at <= now() THEN 1 ELSE rate_limits.count + 1 END,
+      reset_at = CASE WHEN rate_limits.reset_at <= now() THEN excluded.reset_at ELSE rate_limits.reset_at END
+    RETURNING count, greatest(0, ceil(extract(epoch FROM (reset_at - now()))))::int AS "retryAfterSec"`);
+  const row = res.rows[0] as { count: number; retryAfterSec: number };
+  const count = Number(row.count);
+  return { ok: count <= limit, count, retryAfterSec: Math.max(1, Number(row.retryAfterSec)) };
+}
+
+/** Whether `name` is already over `limit` in its current window, without counting a hit. */
+export async function rateLimitExceeded(db: Db, name: string, limit: number): Promise<{ exceeded: boolean; retryAfterSec: number }> {
+  const res = await db.execute(sql`
+    SELECT count, greatest(1, ceil(extract(epoch FROM (reset_at - now()))))::int AS "retryAfterSec"
+    FROM rate_limits WHERE key = ${sha256(name)} AND reset_at > now()`);
+  const row = res.rows[0] as { count: number; retryAfterSec: number } | undefined;
+  return row && Number(row.count) >= limit ? { exceeded: true, retryAfterSec: Number(row.retryAfterSec) } : { exceeded: false, retryAfterSec: 0 };
+}
+
+/** Deletes counters whose window ended more than `graceMs` ago. Returns how many were removed. */
+export async function pruneRateLimits(db: Db, graceMs = 60_000) {
+  const res = await db.execute(sql`DELETE FROM rate_limits WHERE reset_at < now() - (${graceMs} || ' milliseconds')::interval RETURNING key`);
+  return res.rows.length;
+}

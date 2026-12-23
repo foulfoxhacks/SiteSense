@@ -28,6 +28,7 @@ Code existing is not completion.
 | PostgreSQL support | integration verified | full suite + e2e on PostgreSQL 17.12 (local, Windows). No managed or remote server tested |
 | PGlite embedded mode | integration verified | default; web + embedded worker |
 | Auth, RBAC, API keys, audit log | tested | `tests/database.test.ts`; UI login verified |
+| Shared rate limits (sign-in, API keys, invalid keys) | implemented, verified | `tests/rate-limit.test.ts` (two connections on PostgreSQL, 40 concurrent hits), `apps/web/test/login.test.ts`, `apps/web/test/api.test.ts`; 429 + Retry-After seen in the running app |
 | REST API v1 + OpenAPI | implemented, verified | `apps/web/test/api.test.ts`: auth, scopes, isolation, 400/404/429, CSV safety, OpenAPI matches routes and scopes |
 | Backup / restore | tested | round trip on both drivers; table-coverage guard test |
 | Recovery supervisor | integration verified | killed web process, restarted with incident record |

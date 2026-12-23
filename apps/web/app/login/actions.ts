@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import * as repo from "@sitesense/database";
 import { db } from "@/lib/db";
 import { SESSION_COOKIE } from "@/lib/auth";
-import { rateLimit } from "@/lib/rate-limit";
+import { clientIp, LIMITS, rateLimit } from "@/lib/rate-limit";
 
 export type AuthState = { error?: string } | undefined;
 
@@ -15,8 +15,10 @@ async function startSession(userId: string) {
 
 export async function login(_: AuthState, formData: FormData): Promise<AuthState> {
   const email = String(formData.get("email") ?? "").trim();
-  const ip = (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ?? "local";
-  const rl = rateLimit(`login:${ip}:${email.toLowerCase()}`, 8, 15 * 60_000);
+  const ip = clientIp(await headers());
+  const perAddress = await rateLimit(`login:${ip}:${email.toLowerCase()}`, LIMITS.login.limit, LIMITS.login.windowMs);
+  const perEmail = await rateLimit(`login-email:${email.toLowerCase()}`, LIMITS.loginPerEmail.limit, LIMITS.loginPerEmail.windowMs);
+  const rl = !perAddress.ok ? perAddress : perEmail;
   if (!rl.ok) return { error: `Too many sign-in attempts. Try again in ${Math.ceil(rl.retryAfterSec / 60)} minutes.` };
   const user = await repo.authenticate(await db(), email, String(formData.get("password") ?? ""));
   if (!user) return { error: "Email or password is incorrect." };
