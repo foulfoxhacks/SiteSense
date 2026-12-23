@@ -4,7 +4,8 @@
 #   open http://localhost:3000/setup to create the first administrator
 #   docker compose -f infrastructure/docker/compose.yaml up -d --scale worker=3   # more workers
 #
-# Status: not yet run (no Docker host during development). CI validates this file with `docker compose config`.
+# Status: CI validates this file with `docker compose config` and brings the stack up on every push (health:
+# PostgreSQL driver, a running worker). Not run on a Docker host outside CI.
 name: sitesense
 
 x-app: &app

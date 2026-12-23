@@ -92,13 +92,13 @@ docker compose -f infrastructure/docker/compose.yaml up -d --scale worker=3
 The compose stack runs PostgreSQL 17, the web app (which applies migrations) and workers that start once the web app is healthy. One image serves every role; its entrypoint takes `web`, `worker`, `supervised` (the recovery supervisor in one container) or `cli <command>`, for example `docker compose exec web sh /app/infrastructure/docker/entrypoint.sh cli backup /var/lib/sitesense/backup.ssbk`.
 
 
-The image has no browser, so JavaScript rendering reports "not installed". To include Chromium, build with `--build-arg SITESENSE_RENDERING=1`. This adds the headless shell (about 141 MiB download) and its system libraries.
+The image has no browser, so JavaScript rendering reports "not installed". To include Chromium, build with `--build-arg SITESENSE_RENDERING=1`. This adds the headless shell (about 141 MiB download) and its system libraries. CI builds both variants; in each it runs `scripts/render-smoke.ts`, which crawls a page whose title and one link exist only after its script runs (the rendering image must render them; the default image must report rendering unavailable and still crawl).
 
 ## systemd
 
-> **Not yet verified on a systemd host.**
+> **Checked, not yet run.** The units pass `systemd-analyze verify` and stay under an exposure score of 4.5 in `systemd-analyze security` (systemd 255 on Ubuntu 24.04, locally under WSL and in CI). They have not yet been installed and started on a host.
 
-See [infrastructure/systemd/README.md](../infrastructure/systemd/README.md). `sitesense.service` runs the recovery supervisor, which runs the web app and, on PostgreSQL, a worker. `sitesense-worker@.service` adds more workers. Both units run as an unprivileged user with filesystem hardening.
+See [infrastructure/systemd/README.md](../infrastructure/systemd/README.md). `sitesense.service` runs the recovery supervisor, which runs the web app and, on PostgreSQL, a worker. `sitesense-worker@.service` adds more workers (instances 1 to 9 get liveness ports 9461 to 9469). Both units run as an unprivileged user without capabilities, with filesystem, kernel and network-family restrictions and `UMask=0027`. `ExecStart` uses the bare name `node`, which systemd looks up in `/usr/local/bin` and `/usr/bin`. Run `infrastructure/systemd/verify.sh` after editing a unit.
 
 ## Windows: long paths
 

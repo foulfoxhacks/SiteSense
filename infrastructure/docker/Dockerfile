@@ -1,8 +1,8 @@
 # SiteSense container image: one image, run as either the web app or a worker (see compose.yaml).
 # Build from the repository root:  docker build -f infrastructure/docker/Dockerfile -t sitesense .
 #
-# Status: written without a Docker host available; not yet built or run (see
-# docs/autonomous-development/IMPLEMENTATION_MATRIX.md). CI builds it on every push.
+# Status: built and smoke-tested in CI on every push (no Docker host on the development machine): the default
+# image with the compose stack, and the SITESENSE_RENDERING=1 variant rendering a page (scripts/render-smoke.ts).
 
 FROM node:22-bookworm-slim AS build
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true NEXT_TELEMETRY_DISABLED=1

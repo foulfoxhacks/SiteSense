@@ -1,6 +1,6 @@
 # Next actions
 
-Phase E1 (production verification), in order: the Docker rendering image in CI and systemd unit verification (cycle 29), MCP from separate processes, email against a local SMTP sink. Then E2 (plugin isolation) and E3 (move handlers' bookkeeping onto `ctx.fenced`, known issue 34).
+Phase E1 (production verification), in order: MCP from separate processes and email against a local SMTP sink (cycle 30). Then E2 (plugin isolation) and E3 (move handlers' bookkeeping onto `ctx.fenced`, known issue 34). Needs the user's go-ahead: starting the systemd units on a CI runner with sudo (known issue 10).
 
 
 Phase D (cycles 23 to 26) is done. Candidates without credentials:

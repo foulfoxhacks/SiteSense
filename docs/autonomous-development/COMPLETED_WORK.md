@@ -2,6 +2,17 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 29 (2026-12-23): Docker rendering image and systemd units (Phase E1)
+
+- **Docker image with JavaScript rendering, in CI**: new job `container-rendering` builds the image with `--build-arg SITESENSE_RENDERING=1` and runs `scripts/render-smoke.ts` in it as the image's unprivileged user. The script serves a page on 127.0.0.1 whose title and one link exist only after its script runs, and crawls it through `crawl.website` (website with rendering on, AutoPilot, queue, worker) on a throwaway in-memory database; it passes only if the title comes from the script and the script-only page was crawled. The existing `container` job gained a step running the same script with `--expect-unavailable` in the default image (rendering reports unavailable, the crawl still succeeds unrendered). Docker is not installed on the development machine, so this is verified in CI only. Locally the script passed with Chromium 161.0.8219.4 and with an empty browser folder, and fails (exit 1) when rendering is expected but missing.
+- **systemd units checked** with `systemd-analyze verify` and `systemd-analyze security` (systemd 255, Ubuntu 24.04 under WSL locally, and the new CI job `systemd units`), through `infrastructure/systemd/verify.sh` (copies in a temp folder; nothing installed or started; any verify output counts as a failure; exposure must stay at or below 4.5). A unit with a misspelt key fails the script (checked). The script itself landed in commit 14bb3b4 (staged early by mistake).
+- **Defects found and fixed in the units**:
+  - `sitesense-worker@.service` set `WORKER_HEALTH_PORT=946%i`, so instance 10 and above got ports like 94610; the worker then crashed with `RangeError [ERR_SOCKET_BAD_PORT]` after connecting to the database and systemd restarted it every 5 s. The worker now validates the port first and exits 2 with a clear message; the unit documents instances 1 to 9 and a drop-in for others. New `tests/worker-entry.test.ts` (6) runs `apps/worker` as a child process with bad ports and the embedded database.
+  - `ExecStart=/usr/bin/node` failed on hosts with the official Node.js binaries in `/usr/local/bin` (`Command /usr/bin/node is not executable`). Now the bare name `node`, which systemd (239+) looks up in `/usr/local/bin` and `/usr/bin`.
+  - Hardening: exposure score 6.1 MEDIUM → 3.1 OK (no capabilities, kernel logs/clock/hostname protected, realtime and foreign address families refused, native system calls only, `UMask=0027`). `MemoryDenyWriteExecute` is left out on purpose (V8 JIT). These options are checked by systemd-analyze only; the units have still not been started on a host.
+- `scripts/**/*.ts` are now included in `pnpm typecheck` (all existing scripts were already clean).
+- Docs: docs/install.md (systemd status, both Docker variants in CI), infrastructure/systemd/README.md, Dockerfile and compose status comments.
+
 ## Cycle 28 (2026-12-23): worker processes under contention and hard termination (Phase E1)
 
 - **New `tests/fabric-processes.test.ts`** (3 tests, PostgreSQL only) with **separate worker processes** (`tests/fixtures/fabric-worker.ts`: the production `runWorker` loop plus test job types that record their side effects in a table, times from the database server's clock):

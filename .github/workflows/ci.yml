@@ -67,6 +67,8 @@ jobs:
         run: POSTGRES_PASSWORD=x SITESENSE_SECRET_KEY=x docker compose -f infrastructure/docker/compose.yaml config --quiet
       - name: build image
         run: docker build -f infrastructure/docker/Dockerfile -t sitesense:ci .
+      - name: default image has no browser; a crawl with rendering on still succeeds unrendered
+        run: docker run --rm --entrypoint node sitesense:ci --import tsx scripts/render-smoke.ts --expect-unavailable
       - name: smoke test (PostgreSQL + web + worker)
         env:
           POSTGRES_PASSWORD: ci-password
@@ -81,3 +83,29 @@ jobs:
       - name: logs on failure
         if: failure()
         run: docker compose -f infrastructure/docker/compose.yaml logs --no-color
+
+  container-rendering:
+    name: container image with JavaScript rendering
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: build image with SITESENSE_RENDERING=1
+        run: docker build --build-arg SITESENSE_RENDERING=1 -f infrastructure/docker/Dockerfile -t sitesense:render .
+      - name: Chromium runs in the image as the unprivileged user and renders a script-built page
+        # A crawl through crawl.website on a throwaway in-memory database: the page's title and one
+        # link exist only after its script runs.
+        run: docker run --rm --entrypoint node sitesense:render --import tsx scripts/render-smoke.ts
+      - name: image size
+        if: always()
+        run: docker image ls sitesense
+
+  systemd:
+    name: systemd units
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Node.js where systemd looks up a bare ExecStart name
+        # The runner image ships Node.js in /usr/local/bin; systemd searches /usr/local/bin and /usr/bin.
+        run: ls -l /usr/local/bin/node /usr/bin/node 2>/dev/null || true
+      - name: systemd-analyze verify and security (read-only; nothing is installed or started)
+        run: bash infrastructure/systemd/verify.sh

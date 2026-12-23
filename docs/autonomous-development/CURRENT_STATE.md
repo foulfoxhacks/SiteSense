@@ -6,8 +6,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 
 | Check | Result | Where |
 |---|---|---|
-| Unit + integration tests, PGlite | 371/371 pass without Chromium (11 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 28) | `pnpm test` |
-| Same suite, real PostgreSQL 17.12 | 377/377 pass without Chromium (5 rendering tests skipped) (cycle 28) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
+| Unit + integration tests, PGlite | 377/377 pass without Chromium (11 skipped: the rendering tests and PostgreSQL-only tests); with Chromium and SITESENSE_TEST_RENDER=1 the rendering tests run too (cycle 29) | `pnpm test` |
+| Same suite, real PostgreSQL 17.12 | 383/383 pass without Chromium (5 rendering tests skipped) (cycle 29) | `SITESENSE_TEST_PG_URL=... pnpm test` (see [TEST_HISTORY.md](TEST_HISTORY.md)) |
 | Schema upgrades from every earlier version, with data | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
 | Concurrent migrations (six connections, one database) | passed on PostgreSQL 17.12 after a fix (cycle 27) | `tests/pg-verification.test.ts` |
 | Backup → restore → compare every table (counts and row hashes) | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
@@ -16,8 +16,9 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
 | Webhook delivery in the running app | passed | Settings → Webhooks → Send test, received signed by a local receiver |
 | Email delivery in the running app | passed | Settings → Email → Check connection and Send test, received by a local SMTP sink |
-| Docker image + compose stack | passed in CI | GitHub Actions `container` job |
-| systemd units | **not run** | no systemd host |
+| Docker image + compose stack | passed in CI | GitHub Actions `container` job (also: rendering reported unavailable and a crawl still succeeds in the default image) |
+| Docker image with JavaScript rendering | CI job added (cycle 29); result recorded in TEST_HISTORY | GitHub Actions `container-rendering` job: a script-built page rendered inside the image |
+| systemd units | checked, **not run** | `systemd-analyze verify`/`security` locally (WSL, systemd 255) and in CI (`infrastructure/systemd/verify.sh`); never installed or started on a host |
 | Worker crash recovery on PostgreSQL | passed | worker killed mid-crawl, job reclaimed after the lease expired, action succeeded on attempt 2; automated since cycle 28 (`tests/fabric-processes.test.ts`, SIGKILL mid-job) |
 | Several worker processes under contention | passed on PostgreSQL 17.12 (cycle 28) | `tests/fabric-processes.test.ts`: 4 processes, 230 jobs, each side effect exactly once, concurrency limits held, stalled workers fenced |
 
@@ -56,7 +57,7 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 - **Webhooks**: signed outbound notifications with retries, SSRF checks, a delivery log and a settings page.
 - **Email (SMTP)**: notifications as plain-text email through the workspace's own SMTP server. STARTTLS or TLS with certificate checks, AUTH PLAIN/LOGIN, retries, SSRF checks, auto-disable, real connection checks, a delivery log and a settings page.
 - **Integration framework**: one provider contract with a registry, audited lifecycle, stored health checks and encrypted credentials. Webhooks and SMTP are connectable; the other 24 are listed as planned with what they need.
-- **Packaging**: Docker image and compose stack (verified in CI), CI workflow; systemd units unverified.
+- **Packaging**: Docker image and compose stack (verified in CI), the rendering image variant (CI), CI workflow; systemd units checked with systemd-analyze but never started on a host.
 - **Rate limits** in the database, shared by all web processes: sign-in (per address and email, and per email), API keys, and invalid keys (per address and overall).
 - **Secret key rotation**: `sitesense secrets rotate` re-encrypts all stored credentials in one transaction, with a dry run.
 - **Platform**: auth, four roles, workspaces, scoped API keys, audit log, REST API + OpenAPI, CSV/JSON exports, logical backup/restore, recovery supervisor, web dashboard, CLI.

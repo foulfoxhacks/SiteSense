@@ -4,7 +4,7 @@ Read this first in a new session. Never rely on memory of a previous session; th
 
 ## Phase E (started 2026-12-23)
 
-Phase E1 (production verification) is in progress; see MASTER_ROADMAP.md, "Phase E", and CURRENT_TASK.md. Cycle 27 verified PostgreSQL upgrades from every schema version, concurrent migrations (fixed a start-up race) and backup/restore integrity. Cycle 28 verified the Execution Fabric with real worker processes (contention, SIGKILL, stalled workers) and added fenced writes (`ctx.fenced`).
+Phase E1 (production verification) is in progress; see MASTER_ROADMAP.md, "Phase E", and CURRENT_TASK.md. Cycle 27 verified PostgreSQL upgrades from every schema version, concurrent migrations (fixed a start-up race) and backup/restore integrity. Cycle 28 verified the Execution Fabric with real worker processes (contention, SIGKILL, stalled workers) and added fenced writes (`ctx.fenced`). Cycle 29 added the rendering Docker image and systemd checks to CI and fixed two unit defects. Local systemd checks: `wsl -d Ubuntu-24.04 -- bash <repo as /mnt/c/...>/infrastructure/systemd/verify.sh --node /usr/bin/true` (WSL has no Node.js).
 
 ## Status at the end of Phase D (2026-12-23)
 

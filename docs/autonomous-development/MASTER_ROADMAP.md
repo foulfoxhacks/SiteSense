@@ -49,8 +49,8 @@ Continues from the Phase D state without rewriting working systems. Verification
   1. Done (cycle 27): real PostgreSQL: upgrades from every earlier schema version with data, migration rollback, concurrent migrations (defect found and fixed), backup/restore integrity of every table, damaged-file restores.
   2. Done (cycle 28): multiple worker processes under contention against one PostgreSQL (leases, fencing, idempotency and concurrency keys; each side effect exactly once); new fenced-write primitive.
   3. Done (cycle 28): queue recovery after hard termination of a worker mid-job, and a stalled worker refused after a reclaim.
-  4. Docker image with JavaScript rendering, built and smoke-tested in CI.
-  5. systemd units verified with `systemd-analyze verify`.
+  4. Done (cycle 29): Docker image with JavaScript rendering, built and smoke-tested in CI (a script-built page rendered as the unprivileged user).
+  5. Done (cycle 29): systemd units verified with `systemd-analyze verify` and `security` (locally and in CI); two defects fixed, hardening raised. Starting them on a host is still open.
   6. MCP server driven by the official client from separate processes (stdio and HTTP).
   7. Email against a local SMTP sink; real delivery needs the user's provider (INTEGRATION_STATUS.md).
 - **E2 Plugin isolation**: run plugins outside the server process with a capability API; a prerequisite for third-party plugins.

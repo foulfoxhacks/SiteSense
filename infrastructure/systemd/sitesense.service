@@ -1,5 +1,5 @@
 # SiteSense under systemd: the recovery supervisor runs the web app (and, with PostgreSQL, a worker).
-# Install: see infrastructure/systemd/README.md. Status: not yet run on a systemd host.
+# Install: see infrastructure/systemd/README.md.
 [Unit]
 Description=SiteSense (recovery supervisor, web app and worker)
 Documentation=file:///opt/sitesense/docs/install.md
@@ -12,25 +12,40 @@ User=sitesense
 Group=sitesense
 WorkingDirectory=/opt/sitesense
 EnvironmentFile=/etc/sitesense/sitesense.env
-ExecStart=/usr/bin/node --import tsx packages/cli/src/bin.ts start
+# A bare command name is looked up in systemd's fixed search path (/usr/local/bin before /usr/bin), so
+# this works for distribution packages (/usr/bin/node) and the official binaries (/usr/local/bin/node).
+ExecStart=node --import tsx packages/cli/src/bin.ts start
 Restart=on-failure
 RestartSec=5
 # The supervisor stops its children on SIGTERM; give a running job time to be handed back.
 TimeoutStopSec=90
 KillMode=mixed
 
-# Hardening
+# Hardening. Checked with `systemd-analyze verify` and `systemd-analyze security` (infrastructure/systemd/verify.sh,
+# CI job "systemd units"); not yet run on a host. MemoryDenyWriteExecute is deliberately absent: V8's JIT
+# needs writable executable memory. Chromium (optional rendering) runs with Playwright's --no-sandbox, so it
+# needs no user namespaces.
 NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
 RestrictSUIDSGID=true
-LockPersonality=true
+RestrictRealtime=true
 RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Files SiteSense creates (backups, previews, logs) are not readable by other users.
+UMask=0027
 ReadWritePaths=/var/lib/sitesense /opt/sitesense/apps/web/.next
 
 [Install]

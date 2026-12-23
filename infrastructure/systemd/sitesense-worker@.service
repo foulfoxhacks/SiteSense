@@ -1,5 +1,7 @@
 # Additional SiteSense workers (PostgreSQL only): systemctl enable --now sitesense-worker@1 sitesense-worker@2
-# Each instance exposes liveness on port 9460 + instance number.
+# Each instance exposes liveness on port 946<instance>: instances 1 to 9 use ports 9461 to 9469. For other
+# instance names set WORKER_HEALTH_PORT in a drop-in (systemctl edit sitesense-worker@<name>), or 0 to turn
+# the endpoint off; the worker refuses to start with an invalid port.
 [Unit]
 Description=SiteSense worker %i
 After=network-online.target postgresql.service sitesense.service
@@ -12,22 +14,36 @@ Group=sitesense
 WorkingDirectory=/opt/sitesense
 EnvironmentFile=/etc/sitesense/sitesense.env
 Environment=WORKER_HEALTH_PORT=946%i
-ExecStart=/usr/bin/node --import tsx apps/worker/src/index.ts
+ExecStart=node --import tsx apps/worker/src/index.ts
 Restart=on-failure
 RestartSec=5
 TimeoutStopSec=90
 
+# Hardening. Checked with `systemd-analyze verify` and `systemd-analyze security` (infrastructure/systemd/verify.sh,
+# CI job "systemd units"); not yet run on a host. MemoryDenyWriteExecute is deliberately absent: V8's JIT
+# needs writable executable memory. Chromium (optional rendering) runs with Playwright's --no-sandbox, so it
+# needs no user namespaces.
 NoNewPrivileges=true
+CapabilityBoundingSet=
+AmbientCapabilities=
 ProtectSystem=strict
 ProtectHome=true
 PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
+ProtectKernelLogs=true
 ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
 RestrictSUIDSGID=true
-LockPersonality=true
+RestrictRealtime=true
 RestrictNamespaces=true
+LockPersonality=true
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Files SiteSense creates (backups, previews, logs) are not readable by other users.
+UMask=0027
 ReadWritePaths=/var/lib/sitesense
 
 [Install]

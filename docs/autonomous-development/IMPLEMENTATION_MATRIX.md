@@ -62,9 +62,10 @@ Code existing is not completion.
 | Plugin SDK (audit checks, providers, adapters) | implemented, verified with the example plugin | `tests/plugins.test.ts`; live crawl in the running app showed the plugin finding; no sandbox |
 | Webhook notifications | implemented, verified | signed, retried, SSRF-checked, auto-disabled; 7 tests + browser check |
 | Email notifications (SMTP) | implemented, verified | `tests/email.test.ts` (17 tests) against a local SMTP sink: STARTTLS, implicit TLS, AUTH PLAIN/LOGIN, no downgrade, SSRF, header injection, retries, permanent refusals, auto-disable; browser check with a test email through the embedded worker. No real mail server tested |
-| Docker image + compose | implemented, verified | CI job `container` builds the image and brings up PostgreSQL + web + worker; health reports postgres and a running worker |
-| systemd units | implemented | not run: no systemd host |
-| CI workflow | implemented, running | GitHub Actions on foulfoxhacks/sitesense: typecheck, tests on PGlite + PostgreSQL 16/17, web build, image build + compose smoke test |
+| Docker image + compose | implemented, verified | CI job `container` builds the image and brings up PostgreSQL + web + worker; health reports postgres and a running worker; `render-smoke.ts --expect-unavailable` in the default image |
+| Docker image with rendering (`SITESENSE_RENDERING=1`) | implemented, verified in CI (cycle 29) | CI job `container-rendering`: image built, `scripts/render-smoke.ts` renders a script-built page and crawls a script-only link as the unprivileged user. No Docker host outside CI |
+| systemd units | implemented, statically verified | `infrastructure/systemd/verify.sh` (systemd-analyze verify and security, exposure 3.1) locally under WSL and in CI job `systemd units`; port and ExecStart defects fixed (cycle 29). Never installed or started on a host |
+| CI workflow | implemented, running | GitHub Actions on foulfoxhacks/sitesense: typecheck, tests on PGlite + PostgreSQL 16/17, web build, image build + compose smoke test, rendering image + render smoke, systemd unit checks |
 | Linting | not started | no linter configured |
 | Nonce-based CSP | implemented, verified | `apps/web/test/csp.test.ts`; built app checked in a browser: all pages hydrate with no violations, injected inline code blocked |
 | Production security hardening | in progress | see SECURITY_REVIEW.md |
