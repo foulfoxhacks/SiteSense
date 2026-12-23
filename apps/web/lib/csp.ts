@@ -15,7 +15,8 @@ export function buildCsp(nonce: string, dev = process.env.NODE_ENV === "developm
     "object-src 'none'",
     "frame-ancestors 'none'",
     "base-uri 'self'",
-    "form-action 'self'",
+    // Connecting Search Console redirects a form submission to Google's consent screen.
+    "form-action 'self' https://accounts.google.com",
   ].join("; ");
 }
 

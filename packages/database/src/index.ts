@@ -4,3 +4,4 @@ export * from "./migrate";
 export * from "./repo";
 export * from "./backup";
 export * from "./competitors";
+export * from "./search-console";

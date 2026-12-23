@@ -11,6 +11,7 @@ import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import type { BudgetKind, Risk } from "@sitesense/policies";
 import { crawlCompetitor, recordWebsiteBacklinks } from "./competitor-ops";
+import { syncSearchConsole } from "./gsc-ops";
 import { sameSite } from "@sitesense/core";
 
 export interface OpContext {
@@ -36,6 +37,8 @@ export interface Operation<I = any, R extends Record<string, unknown> = Record<s
   targets: (input: I) => string[];
   run: (ctx: OpContext, input: I) => Promise<R>;
   verify: (ctx: OpContext, input: I, result: R) => Promise<{ ok: boolean; detail: string }>;
+  /** Optional Execution Fabric rate quota for the job that runs this action: at most `limit` starts per `periodMs` per key. */
+  rate?: (input: I) => { key: string; limit: number; periodMs: number };
 }
 
 const uuidRe = /^[0-9a-f-]{36}$/i;
@@ -207,4 +210,4 @@ export const reanalyzeCrawl: Operation<{ crawlId: string }> = {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export const OPERATIONS: Record<string, Operation<any, any>> = { [crawlWebsite.type]: crawlWebsite, [reanalyzeCrawl.type]: reanalyzeCrawl, [crawlCompetitor.type]: crawlCompetitor };
+export const OPERATIONS: Record<string, Operation<any, any>> = { [crawlWebsite.type]: crawlWebsite, [reanalyzeCrawl.type]: reanalyzeCrawl, [crawlCompetitor.type]: crawlCompetitor, [syncSearchConsole.type]: syncSearchConsole };

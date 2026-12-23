@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import * as repo from "@sitesense/database";
 import { assertPublicUrl, normalizeUrl } from "@sitesense/core";
 import { checkCompetitorUrl, COMPETITOR_MAX_PAGES } from "@sitesense/competitor-graph";
-import { checkHealth, connectProvider, revokeConnection, setConnectionEnabled } from "@sitesense/integrations";
+import { checkHealth, connectProvider, revokeConnection, selectSearchConsoleProperty, setConnectionEnabled, startSearchConsoleAuthorization } from "@sitesense/integrations";
 import { approve, cancel, propose } from "@sitesense/autopilot";
 import { canModifyPolicies, type BudgetKind, type Permission } from "@sitesense/policies";
 import { db } from "@/lib/db";
@@ -328,4 +328,46 @@ export async function removeCompetitorAction(formData: FormData) {
   }
   revalidatePath("/app/competitors");
   redirect("/app/competitors");
+}
+
+// ---- Google Search Console -------------------------------------------------------------------
+
+const GSC_PAGE = "/app/settings/search-console";
+
+/** Starts the Google sign-in for Search Console: records a PKCE verifier and sends the browser to Google. */
+export async function startSearchConsoleAction(formData: FormData) {
+  const { s, ctx } = await integrationContext("integration.manage");
+  const websiteId = String(formData.get("websiteId") ?? "");
+  if (websiteId && !(await repo.getWebsite(ctx.db, s.workspace.id, websiteId))) throw new Error("Choose one of this workspace's websites");
+  const url = await startSearchConsoleAuthorization(ctx, websiteId ? { websiteId } : {});
+  redirect(url);
+}
+
+export async function selectSearchConsolePropertyAction(_: FormState, formData: FormData): Promise<FormState> {
+  try {
+    const { ctx } = await integrationContext("integration.manage");
+    const siteUrl = String(formData.get("siteUrl") ?? "");
+    const websiteId = String(formData.get("websiteId") ?? "");
+    if (!siteUrl) return { error: "Choose a Search Console property." };
+    if (!websiteId) return { error: "Choose the website this property's data belongs to." };
+    await selectSearchConsoleProperty(ctx, String(formData.get("connectionId")), siteUrl, websiteId);
+    revalidatePath(GSC_PAGE);
+    return { ok: `SiteSense will read ${siteUrl}. Choose "Sync now" to fetch the last 28 days.` };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export async function syncSearchConsoleNow(formData: FormData) {
+  const s = await guard("crawl.run");
+  const a = await propose(await db(), { workspaceId: s.workspace.id, operation: "gsc.sync", input: { connectionId: String(formData.get("connectionId")) }, trigger: "user", principal: s.principal });
+  revalidatePath(GSC_PAGE);
+  redirect(`/app/automation/${a.id}`);
+}
+
+export async function removeSearchConsoleAction(formData: FormData) {
+  const { ctx } = await integrationContext("integration.manage");
+  await revokeConnection(ctx, "google-search-console", String(formData.get("connectionId")));
+  revalidatePath(GSC_PAGE);
+  revalidatePath("/app/settings/integrations");
 }

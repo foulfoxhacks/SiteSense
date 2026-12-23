@@ -22,6 +22,12 @@ Findings from development cycles. Severity uses the same scale as the audit (cri
 
 | S-16 | Competitor URLs are user-supplied outbound crawl targets (SSRF, crawling abuse). | high if unchecked | **mitigated** in cycle 13: public-address check when adding and on every request (the crawler's `safeFetch`); private networks only by owner/admin opt-in, audited; robots.txt cannot be disabled; page budget capped at 2,000 and charged to the workspace budget; 1 s default delay; external link checks off. |
 
+| S-17 | Search Console OAuth: authorization code interception, login CSRF (attaching an attacker's Google account), token theft from the database, scope creep. | high if unchecked | **mitigated** in cycle 14: PKCE S256; `state` is 32 random bytes, stored only as a hash, single use, bound to user, workspace and provider, 10-minute TTL; redirect URI fixed from `SITESENSE_PUBLIC_URL`; tokens encrypted (AES-256-GCM) and never shown or logged; read-only scope required; callback answers only fixed result codes, with `no-store` and `no-referrer`; revoke calls Google and erases locally; only owners/admins (`integration.manage`) can connect. CSP `form-action` widened by exactly `https://accounts.google.com`. Residual: verified against a mock only. |
+
+Checks that held in cycle 14:
+- Search Console connections, syncs and rows filter on workspace (test: another workspace cannot sync the connection, choose its property or read its rows).
+- Connecting, configuring and revoking write `integration.connect`, `integration.configure`, `integration.revoke` and `integration.revoke-remote` audit events.
+
 Checks that held in cycle 13:
 - Competitor and backlink queries filter on workspace (test: another workspace cannot read, find or delete them).
 - Adding and removing competitors writes `competitor.create` / `competitor.delete` audit events.

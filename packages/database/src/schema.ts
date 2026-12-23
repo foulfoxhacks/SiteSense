@@ -3,7 +3,7 @@
  * Every tenant-owned table carries workspace_id; repository functions always filter on it.
  */
 import { sql } from "drizzle-orm";
-import { boolean, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, date, index, integer, jsonb, pgTable, primaryKey, real, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
 const createdAt = () => timestamp("created_at", { withTimezone: true }).notNull().defaultNow();
@@ -263,6 +263,64 @@ export const backlinks = pgTable("backlinks", {
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
   lostAt: timestamp("lost_at", { withTimezone: true }),
 }, (t) => [uniqueIndex("backlinks_uq").on(t.websiteId, t.sourceKind, t.sourceUrl, t.targetUrl), index("backlinks_ws_site").on(t.workspaceId, t.websiteId), index("backlinks_source").on(t.sourceKind, t.sourceId)]);
+// ---- OAuth and Search Console ---------------------------------------------------
+/**
+ * A pending OAuth authorization (one browser round trip to the provider). Single use, short-lived.
+ * Only a hash of `state` is stored; the PKCE verifier is encrypted.
+ */
+export const oauthStates = pgTable("oauth_states", {
+  id: id(),
+  workspaceId: ws(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  provider: text("provider").notNull(),
+  stateHash: text("state_hash").notNull().unique(),
+  verifierEnvelope: text("verifier_envelope").notNull(),
+  redirectUri: text("redirect_uri").notNull(),
+  /** Non-secret context to carry through the round trip, such as the website to link. */
+  context: jsonb("context").$type<Record<string, unknown>>().notNull().default({}),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  createdAt: createdAt(),
+});
+
+/** One Search Console sync run of one connection (an `integrations` row, provider "google-search-console"). */
+export const gscSyncs = pgTable("gsc_syncs", {
+  id: id(),
+  workspaceId: ws(),
+  integrationId: uuid("integration_id").notNull().references(() => integrations.id, { onDelete: "cascade" }),
+  siteUrl: text("site_url").notNull(),
+  startDate: date("start_date").notNull(),
+  endDate: date("end_date").notNull(),
+  status: text("status", { enum: ["running", "succeeded", "failed"] }).notNull().default("running"),
+  rows: integer("rows").notNull().default(0),
+  requests: integer("requests").notNull().default(0),
+  error: text("error"),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  finishedAt: timestamp("finished_at", { withTimezone: true }),
+}, (t) => [index("gsc_syncs_integration").on(t.integrationId, t.startedAt)]);
+
+/**
+ * Search Analytics rows as Google Search Console reported them (provenance: observed, Google Search
+ * Console; web search; final data). One row per property, date, query and page.
+ */
+export const gscRows = pgTable("gsc_rows", {
+  workspaceId: ws(),
+  integrationId: uuid("integration_id").notNull().references(() => integrations.id, { onDelete: "cascade" }),
+  websiteId: uuid("website_id").references(() => websites.id, { onDelete: "set null" }),
+  siteUrl: text("site_url").notNull(),
+  date: date("date").notNull(),
+  query: text("query").notNull(),
+  page: text("page").notNull(),
+  clicks: integer("clicks").notNull(),
+  impressions: integer("impressions").notNull(),
+  ctr: real("ctr").notNull(),
+  position: real("position").notNull(),
+  syncId: uuid("sync_id").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.integrationId, t.siteUrl, t.date, t.query, t.page] }),
+  index("gsc_rows_ws_website_date").on(t.workspaceId, t.websiteId, t.date),
+]);
+
 // ---- Findings & analysis -----------------------------------------------------
 export const findings = pgTable("findings", {
   id: id(),

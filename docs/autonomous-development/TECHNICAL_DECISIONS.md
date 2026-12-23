@@ -64,3 +64,13 @@ Next.js 16 applies a nonce to its scripts when the request carries a CSP header 
 - Topics are words and repeated phrases with heading weight, compared as page counts. No TF-IDF "scores" are shown, because a number without a unit invites reading it as search demand.
 - Backlinks are only links SiteSense observed. Each row records the source (competitor or own website), the crawl that last saw it, first and last seen; it is marked lost only when its source page was fetched again without it. The unique key includes the source kind, so one link seen from both kinds of source keeps both records.
 - `sameSite()` now compares the explicit port: different ports are different origins, and treating them as one made one fixture site crawl another.
+
+## TD-13: Search Console on the integration contract (2026-12-23)
+
+- OAuth fits the contract without changing it. `startSearchConsoleAuthorization` records the PKCE verifier and returns Google's URL. The callback passes `{ code, state }` to `connectProvider`, whose `validate` consumes the state and exchanges the code. The connection row is only created after a successful exchange with the right scope and a refresh token.
+- No new dependency: `fetch` and `node:crypto` are enough for PKCE and the token, revoke and API calls.
+- Google's endpoints are constants. Tests swap them through `configureSearchConsoleForTests`, an in-process call, so no environment variable can point tokens somewhere else.
+- One connection is one Google authorization, one property and one SiteSense website. A second property means connecting again, which keeps a revoke scoped to one property.
+- Rows are keyed by connection, property, date, query and page, and upserted, because Google revises recent days. The data is kept when a connection is removed: it was observed, and its provenance stays true.
+- `Operation.rate` lets an operation ask for a fabric rate quota on its execute job. It is used for `gsc.sync` (24 per connection per day). In-run pacing (200 ms) and a request cap (40) keep each sync far below Google's per-minute limits.
+- The OAuth callback lives under `/api/oauth/`, not `/api/v1/`: it is browser-session authenticated, not part of the API-key REST API, and it is not in the OpenAPI document.

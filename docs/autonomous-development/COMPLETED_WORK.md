@@ -2,6 +2,62 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 14 (2026-12-23): Google Search Console integration (Phase B item 10)
+
+Built and verified against a local mock of Google's documented API only. It needs a Google OAuth client from the user before it can be run against Google.
+
+- `packages/integrations/src/providers/oauth2.ts`: authorization code flow with PKCE (S256), code exchange, refresh, revoke. `OAuthError` reports RFC 6749 errors and `needsReconnect`.
+- `packages/integrations/src/providers/search-console.ts`: the provider `google-search-console` (auth "oauth2"). It replaces the planned entry.
+  - Configuration from `SITESENSE_GOOGLE_CLIENT_ID`, `SITESENSE_GOOGLE_CLIENT_SECRET` and `SITESENSE_PUBLIC_URL`, with Google's fixed endpoints. `configureSearchConsoleForTests` swaps in the mock.
+  - `validate` consumes the single-use state (bound to user, workspace and provider; 10-minute TTL), exchanges the code with the verifier, and requires the Search Console scope and a refresh token.
+  - Tokens are stored encrypted in the generic store and refreshed when they expire. On `invalid_grant` the connection is marked "error, connect again".
+  - Health makes a real `sites.list` call. Property choice accepts readable permissions only. Revoke asks Google to revoke, then erases the tokens.
+- Migration `0008_search_console`:
+  - `oauth_states`: state hash and encrypted verifier. Runtime-only, so excluded from backups.
+  - `gsc_syncs`.
+  - `gsc_rows`: one row per property, date, query and page.
+- Operation `gsc.sync`:
+  - Read-only, low risk, budget `api_calls`, target `integration:<id>`.
+  - Pages through `searchAnalytics.query` (date, query, page; web; final; 25,000 rows per request), at least 200 ms apart, at most 40 requests.
+  - Upserts rows, so a revised day replaces the old numbers.
+  - Quota errors fail the attempt, so it is retried with backoff.
+- New `Operation.rate`: AutoPilot passes it to the job as a fabric rate quota (`gsc:<id>`, 24 per day).
+- UI:
+  - Settings → Search Console:
+    - not configured: "Built, needs a Google OAuth client to connect", with setup steps;
+    - configured: "Connect with Google";
+    - per connection: property picker, Sync now, Check now, Remove;
+    - recent syncs.
+  - The callback `GET /api/oauth/google-search-console/callback` answers with fixed result codes and a relative redirect.
+  - The Integrations page says the client is still needed.
+  - The CSP `form-action` now also allows `https://accounts.google.com`.
+- Bugs found and fixed:
+  - The callback first redirected to `req.url`'s origin, which Next.js reports as `localhost`. The browser was sent to another host without its session cookie. It now uses a relative `Location`. Found in the browser check.
+- Tests:
+  - `tests/search-console.test.ts` (10) against `tests/fixtures/google-mock.ts`, a strict mock covering PKCE, single-use codes, exact redirect URI, client auth, Bearer tokens, rowLimit bounds, paging, Google error JSON and 429 quota errors.
+  - The `csp.test.ts` form-action assertion.
+  - `tests/integrations.test.ts` now uses Bing as its "planned" example.
+  - Mutation checks, all caught:
+    - no PKCE verifier → 8 failures;
+    - reusable state → 1;
+    - no user binding → 1;
+    - no state expiry → 1;
+    - never refresh → 2;
+    - no pacing → 1;
+    - no rate quota → 2;
+    - no reconnect status → 1;
+    - no remote revoke → 1;
+    - unverified property accepted → 1.
+- Browser check in the built app:
+  - unconfigured page;
+  - configured page (placeholder client values; "Connect with Google" was not clicked, so nothing went to Google);
+  - forged state → "expired or already used";
+  - `error=access_denied` → "cancelled";
+  - Integrations page wording;
+  - 320 px, no overflow, all fields labelled.
+  - The property picker form was not exercised in the browser, because that needs a connection; it is covered by the server-side tests.
+- Verified: 163/163 (+2 skipped) PGlite, 165/165 PostgreSQL 17.12; typecheck clean; web build ok.
+
 ## Cycle 13 (2026-12-23): CompetitorGraph and backlink discovery (Phase B item 12)
 
 - New package `@sitesense/competitor-graph` (pure): `pageTerms` (words and repeated two-word phrases, headings weighted, English stopwords), `topicOverlap` (shared, competitor-only, own-only topics counted in pages), `backlinksTo` (links from one site to another, one per source/target, followed wins), `checkCompetitorUrl`.

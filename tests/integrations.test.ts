@@ -71,7 +71,7 @@ describe("registry", () => {
     }
     expect(() => registerProvider(echo)).toThrow(/already registered/);
     const s = await seedWorkspace(h);
-    await expect(connectProvider(ctxFor(s), "google-search-console", {})).rejects.toMatchObject({ code: "not-available" });
+    await expect(connectProvider(ctxFor(s), "bing-webmaster", {})).rejects.toMatchObject({ code: "not-available" });
     await expect(connectProvider(ctxFor(s), "no-such-thing", {})).rejects.toBeInstanceOf(IntegrationError);
   });
 });

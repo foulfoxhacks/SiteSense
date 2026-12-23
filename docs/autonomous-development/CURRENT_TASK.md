@@ -1,10 +1,18 @@
 # Current task
 
-Cycle 14: **Search Console integration** (Phase B item 10), built and verified against a local mock of Google's OAuth and Search Console APIs. The user has not provided a Google OAuth client, so it cannot be connected for real.
+Cycle 15: **KeywordBrain** (Phase B item 11), built only on stored Search Console rows (`gsc_rows`).
 
 Acceptance criteria:
-- An `IntegrationProvider` "google-search-console" (auth "oauth2") on the integration contract: authorization code flow with PKCE (S256) and a state parameter bound to the user and workspace, token exchange, refresh tokens encrypted in the generic store, access token refresh, revoke (Google revoke endpoint + local erase), health from a real API call.
-- The OAuth client id/secret come from configuration (`SITESENSE_GOOGLE_CLIENT_ID`, `SITESENSE_GOOGLE_CLIENT_SECRET`); without them the Integrations page says "Built; needs a Google OAuth client to connect" and nothing can be started.
-- A fabric operation syncs Search Analytics rows (date, page, query; clicks, impressions, CTR, position) for a property and date range, paginated, with a rate quota per connection, stored with provenance observed / Google Search Console.
-- Tests against a mock server written in the tests that follows Google's documented request and response shapes; PGlite and PostgreSQL.
-- Capability matrix: "implemented, not verified against Google". Never shown as connected without a real connection.
+- Per website and date range:
+  - queries with clicks, impressions, CTR (clicks / impressions, recomputed from sums) and impression-weighted average position;
+  - the same per page, and per query and page.
+- Trends: the chosen period against the previous period of equal length, as differences of observed numbers (no forecasts).
+- Cannibalization: queries where two or more pages of the site each get a meaningful share of impressions in the period, with the numbers per page.
+- Striking distance: queries with an average position from 8 to 20 (inclusive; bounds documented) and enough impressions, sorted by impressions.
+- No invented volumes, difficulty or traffic estimates anywhere. Every table names its source and date range ("observed, Google Search Console").
+- With no Search Console connection or no rows, the Keywords page says that data appears after you connect and sync Search Console, and links to the settings page.
+- Tests:
+  - pure analysis functions, with unit tests on fixture rows;
+  - a database-backed test;
+  - the UI at 320 px;
+  - runs on PGlite and PostgreSQL.

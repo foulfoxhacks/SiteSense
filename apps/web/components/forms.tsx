@@ -1,6 +1,6 @@
 "use client";
 import { startTransition, useActionState, useEffect, useState } from "react";
-import { addCompetitorAction, addRuleAction, addWebsite, createApiKeyAction, createEmailAction, createWebhookAction, type FormState } from "@/app/app/actions";
+import { addCompetitorAction, addRuleAction, selectSearchConsolePropertyAction, addWebsite, createApiKeyAction, createEmailAction, createWebhookAction, type FormState } from "@/app/app/actions";
 import { SMTP_MAX_RECIPIENTS, SMTP_SECURITY_CHOICES, WEBHOOK_EVENT_CHOICES } from "@/lib/webhook-events";
 import { buttonClass, inputClass, labelClass } from "./ui";
 
@@ -195,6 +195,33 @@ export function AddCompetitorForm({ websites, canAllowPrivate, maxPages }: { web
         <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow a private or local address (development only)</label>
       )}
       <button className={buttonClass.primary} disabled={pending} type="submit">{pending ? "Adding…" : "Add competitor"}</button>
+      <Feedback state={state} />
+    </form>
+  );
+}
+
+export function SearchConsolePropertyForm({ connectionId, sites, websites, current }: { connectionId: string; sites: Array<{ siteUrl: string; permissionLevel: string; readable: boolean }>; websites: Array<{ id: string; url: string }>; current: { siteUrl: string | null; websiteId: string | null } }) {
+  const [state, action, pending] = useActionState<FormState, FormData>(selectSearchConsolePropertyAction, undefined);
+  const readable = sites.filter((x) => x.readable);
+  // Controlled so a refused submission keeps the choices.
+  const [f, setF] = useState({ siteUrl: current.siteUrl ?? readable[0]?.siteUrl ?? "", websiteId: current.websiteId ?? websites[0]?.id ?? "" });
+  const id = connectionId.slice(0, 8);
+  return (
+    <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); startTransition(() => action(fd)); }} className="space-y-3">
+      <input type="hidden" name="connectionId" value={connectionId} />
+      <div className="grid gap-3 md:grid-cols-2">
+        <div><label htmlFor={`gsc-site-${id}`} className={labelClass}>Search Console property</label>
+          <select id={`gsc-site-${id}`} name="siteUrl" value={f.siteUrl} onChange={(e) => setF((c) => ({ ...c, siteUrl: e.target.value }))} className={inputClass}>
+            {sites.map((x) => <option key={x.siteUrl} value={x.siteUrl} disabled={!x.readable}>{x.siteUrl} ({x.permissionLevel}{x.readable ? "" : ", cannot read"})</option>)}
+          </select>
+        </div>
+        <div><label htmlFor={`gsc-web-${id}`} className={labelClass}>Its data belongs to</label>
+          <select id={`gsc-web-${id}`} name="websiteId" value={f.websiteId} onChange={(e) => setF((c) => ({ ...c, websiteId: e.target.value }))} className={inputClass}>
+            {websites.map((w) => <option key={w.id} value={w.id}>{w.url}</option>)}
+          </select>
+        </div>
+      </div>
+      <button className={buttonClass.primary} disabled={pending || !readable.length} type="submit">{pending ? "Saving…" : "Use this property"}</button>
       <Feedback state={state} />
     </form>
   );

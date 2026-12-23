@@ -101,7 +101,12 @@ async function queue(db: Db, ws: string, id: string, from: ActionStatus) {
   await transition(db, ws, id, from, "queued", "Queued for execution");
   // Actions on the same target (e.g. one website) never run concurrently, whichever worker claims them.
   const target = a?.targets[0];
-  await repo.enqueueJob(db, ws, "action.execute", { actionId: id }, { maxAttempts: 3, idempotencyKey: actionJobKey(id), concurrencyKey: target ? `target:${ws}:${target}` : undefined, concurrencyLimit: 1 });
+  const op = a ? (OPERATIONS[a.actionType] as Operation<unknown, Record<string, unknown>> | undefined) : undefined;
+  const rate = a && op?.rate ? op.rate(a.input) : undefined;
+  await repo.enqueueJob(db, ws, "action.execute", { actionId: id }, {
+    maxAttempts: 3, idempotencyKey: actionJobKey(id), concurrencyKey: target ? `target:${ws}:${target}` : undefined, concurrencyLimit: 1,
+    ...(rate ? { rateKey: rate.key, rateLimit: rate.limit, ratePeriodMs: rate.periodMs } : {}),
+  });
 }
 
 export async function approve(db: Db, workspaceId: string, actionId: string, principal: Principal) {

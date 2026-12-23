@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CATEGORY_LABELS, overview, PROVIDERS, type PlannedProvider } from "@sitesense/integrations";
+import { CATEGORY_LABELS, overview, PROVIDERS, searchConsoleSetup, type PlannedProvider } from "@sitesense/integrations";
 import { requireSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { ago } from "@/lib/format";
@@ -16,10 +16,11 @@ export default async function IntegrationsPage() {
   const providers = canManage ? await overview({ db: await db(), workspaceId: s.workspace.id, actorId: s.user.id, secretKey }) : [];
   const planned = PROVIDERS.filter((p): p is PlannedProvider => p.kind === "planned");
   const available = PROVIDERS.filter((p) => p.kind === "available");
+  const gscReady = searchConsoleSetup().missing.length === 0;
 
   return (
     <>
-      <PageHeader title="Integrations" description={<>You can connect {available.map((p) => p.name.toLowerCase()).join(", ")} in this build. The providers under "Not available yet" have no adapter, so they cannot be connected; each lists what building it needs. Saved credentials are encrypted (AES-256-GCM) and never shown again.</>} />
+      <PageHeader title="Integrations" description={<>This build has adapters for {available.map((p) => p.name).join(", ")}. Google Search Console additionally needs a Google OAuth client set up by the server&apos;s administrator{gscReady ? " (done on this server)" : " (not done on this server yet)"}, and has only been tested against a local copy of Google&apos;s API. The providers under "Not available yet" have no adapter, so they cannot be connected; each lists what building it needs. Saved credentials are encrypted (AES-256-GCM) and never shown again.</>} />
 
       {canManage ? providers.map(({ provider, connections }) => (
         <Panel key={provider.id} className="mb-5" title={provider.name} action={provider.managePath && <Link className={buttonClass.secondary} href={provider.managePath}>Manage {provider.name.toLowerCase()}</Link>}>

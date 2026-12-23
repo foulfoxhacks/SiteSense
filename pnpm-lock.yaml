@@ -183,6 +183,9 @@ importers:
       '@sitesense/duplicate-sense':
         specifier: workspace:*
         version: link:../duplicate-sense
+      '@sitesense/integrations':
+        specifier: workspace:*
+        version: link:../integrations
       '@sitesense/policies':
         specifier: workspace:*
         version: link:../policies

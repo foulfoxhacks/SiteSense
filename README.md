@@ -14,7 +14,9 @@ This is an early build of the larger SiteSense blueprint. It does a narrow set o
   - A persisted action lifecycle with an event history, verification and bounded retries.
   - Growth Memory: repeated failures withdraw autonomy.
   - Scheduled recrawls.
-  - The only operations are crawl and re-analyse. Nothing changes your website.
+  - The only operations are crawls (your websites and competitors), re-analysis and Search Console syncs. Nothing changes your website.
+- **CompetitorGraph**: polite crawls of competitor sites, with their page inventory, shared topics and links to your site observed in those crawls ([docs/competitors.md](docs/competitors.md)).
+- **Google Search Console** (built, verified only against a local mock; it needs a Google OAuth client you create): OAuth connection and a sync of clicks, impressions, CTR and position ([docs/search-console.md](docs/search-console.md)).
 - **Platform**:
   - Accounts, workspaces and owner/admin/editor/viewer roles.
   - Hashed sessions and API keys, plus an audit log.

@@ -16,11 +16,11 @@ export const BACKUP_TABLES = [
   "organizations", "users", "sessions", "workspaces", "memberships", "api_keys", "projects", "websites", "integrations",
   "policy_rules", "resource_budgets", "crawls", "crawl_pages", "crawl_links", "findings", "duplicate_clusters", "page_stats",
   "actions", "action_events", "jobs", "health_checks", "incidents", "audit_events", "notifications",
-  "webhooks", "webhook_deliveries", "email_deliveries", "competitors", "competitor_crawls", "competitor_pages", "backlinks",
+  "webhooks", "webhook_deliveries", "email_deliveries", "competitors", "competitor_crawls", "competitor_pages", "backlinks", "gsc_syncs", "gsc_rows",
 ] as const;
 
 /** Tables deliberately left out of backups: runtime state that is rebuilt when processes start. */
-export const BACKUP_EXCLUDED = ["workers", "leases", "integration_health", "rate_limits", "job_claims"] as const;
+export const BACKUP_EXCLUDED = ["workers", "leases", "integration_health", "rate_limits", "job_claims", "oauth_states"] as const;
 
 const FORMAT = "sitesense-backup/1";
 

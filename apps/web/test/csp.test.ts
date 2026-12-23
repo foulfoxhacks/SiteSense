@@ -16,6 +16,8 @@ describe("content security policy", () => {
     expect(directive(csp, "style-src")).toBe("style-src 'self' 'nonce-abc123=='");
     expect(directive(csp, "object-src")).toBe("object-src 'none'");
     expect(directive(csp, "frame-ancestors")).toBe("frame-ancestors 'none'");
+    // Forms post only to SiteSense, plus the redirect to Google's consent screen when connecting Search Console.
+    expect(directive(csp, "form-action")).toBe("form-action 'self' https://accounts.google.com");
   });
 
   it("proxy sets the same fresh nonce policy on the request (for Next.js) and the response", () => {
