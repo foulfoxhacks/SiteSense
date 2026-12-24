@@ -25,7 +25,7 @@ function binDir(): string | null {
   try {
     const req = createRequire(import.meta.url);
     const main = req.resolve("embedded-postgres");
-    const platformPkg = `@embedded-postgres/${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`;
+    const platformPkg = `@embedded-postgres/${process.platform}-${process.arch}`; // not reached on Windows (see above)
     const dir = join(dirname(createRequire(main).resolve(platformPkg)), "..", "native", "bin");
     return existsSync(dir) ? dir : null;
   } catch {
