@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { buildCsp, newNonce } from "./lib/csp";
+import { buildCsp, newNonce, TURNSTILE_PAGES } from "./lib/csp";
 
 /**
  * Runs for every page request: sets a Content Security Policy with a fresh nonce (Next.js applies
@@ -7,7 +7,8 @@ import { buildCsp, newNonce } from "./lib/csp";
  */
 export function proxy(req: NextRequest) {
   const nonce = newNonce();
-  const csp = buildCsp(nonce);
+  const turnstile = !!process.env.TURNSTILE_SITE_KEY && TURNSTILE_PAGES.includes(req.nextUrl.pathname);
+  const csp = buildCsp(nonce, undefined, { turnstile });
   const h = new Headers(req.headers);
   h.set("x-pathname", req.nextUrl.pathname);
   h.set("x-nonce", nonce);

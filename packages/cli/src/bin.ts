@@ -10,6 +10,7 @@ import { stdin, stdout } from "node:process";
 import { randomToken, normalizeUrl, safeFetch } from "@sitesense/core";
 import { parseRobots, parseSitemap, DEFAULT_USER_AGENT } from "@sitesense/crawling";
 import * as repo from "@sitesense/database";
+import { authConfigFromEnv, deriveAuthSecret } from "@sitesense/auth";
 import { approve, propose, runOnce, scoreFinding, TERMINAL } from "@sitesense/autopilot";
 import { toCsv } from "./csv";
 import { startStdioServer } from "@sitesense/mcp";
@@ -41,9 +42,9 @@ const HELP: Record<string, string> = {
   scout: "sitesense scout <url> [--allow-private]\n  Discovery only: fetches robots.txt and sitemaps and reports what a crawl would start from. Writes nothing.",
   agents: "sitesense agents [list|approve <actionId>|history <actionId>]\n  Inspects AutoPilot actions and approves pending ones.",
   reports: "sitesense reports export --type findings|pages|duplicates|page-stats [--crawl ID] [--format csv|json] [--out FILE]\n  Exports stored data for a crawl.",
-  users: "sitesense users reset-password <email> [--password P]\n  Sets a new password for a user (prompts when --password is omitted) and signs out all of that user's sessions.",
+  users: "sitesense users reset-password <email> [--password P] | add <email> --role R [--workspace W] [--name N] [--password P] [--confirmed-email] | disable <email> | enable <email>\n  reset-password: sets a new password (prompts when --password is omitted) and signs out all of that user's sessions. add: adds a member to a workspace (creating the user when needed; there is no public sign-up); --confirmed-email lets them sign in with Google or GitHub under that address. disable: blocks sign-in and ends their sessions; enable undoes it.",
   backup: "sitesense backup <file>\n  Writes a logical backup (gzip JSON lines, all tables, with schema version). Works for embedded and PostgreSQL databases; stop SiteSense first when using the embedded database.",
-  secrets: "sitesense secrets rotate [--dry-run] [--write-env] | secrets generate\n  rotate: re-encrypts every stored credential from SITESENSE_SECRET_KEY to SITESENSE_NEW_SECRET_KEY in one transaction (stop SiteSense first). --dry-run only checks that everything decrypts. --write-env then replaces SITESENSE_SECRET_KEY in ./.env. generate: prints a new random key.",
+  secrets: "sitesense secrets rotate [--dry-run] [--write-env] | secrets generate | secrets auth-secret\n  rotate: re-encrypts every stored credential from SITESENSE_SECRET_KEY to SITESENSE_NEW_SECRET_KEY in one transaction (stop SiteSense first). --dry-run only checks that everything decrypts. --write-env then replaces SITESENSE_SECRET_KEY in ./.env. generate: prints a new random key. auth-secret: prints the sign-in secret derived from SITESENSE_SECRET_KEY (for pinning BETTER_AUTH_SECRET before a rotation; --write-env does that itself).",
   mcp: "sitesense mcp\n  Runs the MCP server on stdio for one API key (SITESENSE_API_KEY). Tools are limited to the key's scopes; every call is audited; no tool can approve anything. With the embedded database, stop SiteSense first or use the HTTP endpoint /api/mcp instead.",
   plugins: "sitesense plugins list | keygen --out <private key file> | sign <dir> --key <private key file> | verify <dir> | hash <dir>\n  list: how each plugin in SITESENSE_PLUGIN_DIR would load under SITESENSE_PLUGIN_POLICY (trusted, isolated or refused, and why). keygen: writes a new ed25519 private key (mode 600) and prints its public key for the policy's trustedKeys. sign: writes sitesense-plugin.sig.json over every file of the plugin. verify: checks a plugin against the policy's trusted keys. hash: prints the tree hash to pin as plugins.<name>.sha256.",
   restore: "sitesense restore <file> [--force]\n  Restores a backup into an empty database (or replaces contents with --force). Refuses backups from a different schema version.",
@@ -151,6 +152,14 @@ async function cmdDoctor() {
   check(major >= 22, "Node.js >= 22", process.versions.node);
   const key = process.env.SITESENSE_SECRET_KEY ?? "";
   check(key.length >= 32, "SITESENSE_SECRET_KEY set (>= 32 chars)", key ? `${key.length} chars` : "missing; run sitesense init");
+  try {
+    const a = authConfigFromEnv();
+    const methods = ["password", "passkeys", ...(a.google ? ["Google"] : []), ...(a.github ? ["GitHub"] : [])];
+    check(true, "Sign-in configuration", `${a.baseURL} (passkeys for ${a.rpID}); ${methods.join(", ")}; Turnstile ${a.turnstile ? "on" : "off"}; secret from ${a.secretSource === "derived" ? "SITESENSE_SECRET_KEY" : "BETTER_AUTH_SECRET"}`);
+    if (!process.env.SITESENSE_PUBLIC_URL) out("WARN  SITESENSE_PUBLIC_URL is not set: sign-in assumes http://localhost:3000. Set it to the address people use (passkeys and Google/GitHub need it).");
+  } catch (e) {
+    check(false, "Sign-in configuration", (e as Error).message);
+  }
   const url = repo.defaultDatabaseUrl();
   check(true, "Database URL", url.replace(/\/\/[^@]*@/, "//***@"));
   try {
@@ -367,26 +376,58 @@ async function cmdReports(args: string[], flags: Flags) {
   });
 }
 
-async function cmdUsers(args: string[], flags: Flags) {
-  const [sub, email] = args;
-  if (sub !== "reset-password" || !email) die("Usage: sitesense users reset-password <email> [--password P]");
+async function readPassword(flags: Flags, prompt: string, required: boolean): Promise<string> {
   let password = typeof flags.password === "string" ? flags.password : "";
-  if (!password) {
+  if (!password && required) {
     if (!stdin.isTTY) die("--password is required when not running in a terminal");
     const rl = createInterface({ input: stdin, output: stdout });
-    password = (await rl.question("New password (min 10 characters): ")).trim();
+    password = (await rl.question(prompt)).trim();
     rl.close();
   }
-  if (password.length < 10) die("Password must be at least 10 characters.");
-  await withDb(async (h) => {
-    if (!(await repo.resetPassword(h.db, email!, password))) die(`No user with email ${email}`);
-    out(`Password reset for ${email}. Existing sessions were signed out.`);
-  });
+  if (password && password.length < 10) die("Password must be at least 10 characters.");
+  return password;
+}
+
+async function cmdUsers(args: string[], flags: Flags) {
+  const [sub, email] = args;
+  const usage = "Usage: sitesense users reset-password|add|disable|enable <email> (see sitesense help users)";
+  if (!sub || !email) die(usage);
+  if (sub === "reset-password") {
+    const password = await readPassword(flags, "New password (min 10 characters): ", true);
+    return withDb(async (h) => {
+      if (!(await repo.resetPassword(h.db, email!, password))) die(`No user with email ${email}`);
+      out(`Password reset for ${email}. Existing sessions were signed out.`);
+    });
+  }
+  if (sub === "disable" || sub === "enable") {
+    return withDb(async (h) => {
+      if (!(await repo.setUserDisabled(h.db, email!, sub === "disable"))) die(`No user with email ${email}`);
+      out(sub === "disable" ? `Disabled ${email}: they cannot sign in, and their sessions were ended.` : `Enabled ${email}.`);
+    });
+  }
+  if (sub === "add") {
+    const role = String(flags.role ?? "");
+    if (!["owner", "admin", "editor", "viewer"].includes(role)) die("--role must be owner, admin, editor or viewer");
+    const password = await readPassword(flags, "", false);
+    return withDb(async (h) => {
+      const { ws } = await defaultContext(h, flags);
+      const r = await repo.addMember(h.db, { workspaceId: ws.id, email: email!, name: typeof flags.name === "string" ? flags.name : undefined, role: role as "viewer", password: password || undefined }).catch((e: Error) => die(e.message));
+      if (flags["confirmed-email"] && r.created) await repo.setEmailVerified(h.db, r.user.id, true);
+      out(`${r.created ? "Created" : "Added existing user"} ${r.user.email} as ${role} in "${ws.name}".`);
+      if (r.created && !password) out("No password set: they sign in with Google or GitHub under a confirmed address, an emailed link, or a password you set with `sitesense users reset-password`.");
+    });
+  }
+  die(usage);
 }
 
 async function cmdSecrets(args: string[], flags: Flags) {
   const sub = args[0];
   if (sub === "generate") return out(randomToken(32));
+  if (sub === "auth-secret") {
+    // The sign-in secret derived from the current SITESENSE_SECRET_KEY (when BETTER_AUTH_SECRET is unset).
+    if (process.env.BETTER_AUTH_SECRET) return out("BETTER_AUTH_SECRET is set; the sign-in secret does not depend on SITESENSE_SECRET_KEY.");
+    return out(deriveAuthSecret(process.env.SITESENSE_SECRET_KEY ?? ""));
+  }
   if (sub !== "rotate") die("Usage: sitesense secrets rotate [--dry-run] [--write-env] | sitesense secrets generate");
   for (const f of ["new-key", "key", "old-key"]) if (flags[f] !== undefined) die(`--${f} is not accepted: keys on the command line are visible to other users of this machine. Set SITESENSE_NEW_SECRET_KEY instead.`);
   const oldKey = process.env.SITESENSE_SECRET_KEY ?? "";
@@ -394,6 +435,10 @@ async function cmdSecrets(args: string[], flags: Flags) {
   if (oldKey.length < 32) die("SITESENSE_SECRET_KEY (the current key) is missing or shorter than 32 characters.");
   if (!newKey) die("Set SITESENSE_NEW_SECRET_KEY to the new key (for example from `sitesense secrets generate`).");
   const dryRun = Boolean(flags["dry-run"]);
+  // Sign-in (Better Auth) derives its secret from SITESENSE_SECRET_KEY unless BETTER_AUTH_SECRET is set.
+  // Pin it to the current derived value, so rotating the credential key does not sign everyone out or
+  // make stored two-factor secrets unreadable.
+  const pinAuthSecret = !process.env.BETTER_AUTH_SECRET ? deriveAuthSecret(oldKey) : null;
   await withDb(async (h) => {
     let r: repo.RotationReport;
     try {
@@ -413,9 +458,13 @@ async function cmdSecrets(args: string[], flags: Flags) {
       const lines = existsSync(f) ? readFileSync(f, "utf8").split(/\r?\n/) : [];
       const i = lines.findIndex((l) => /^\s*SITESENSE_SECRET_KEY\s*=/.test(l));
       if (i >= 0) lines[i] = `SITESENSE_SECRET_KEY=${newKey}`; else lines.push(`SITESENSE_SECRET_KEY=${newKey}`);
-      writeFileSync(f, lines.join("\n").replace(/\n*$/, "\n"));
-      out(`Updated SITESENSE_SECRET_KEY in ${f}.`);
-    } else out("Now set SITESENSE_SECRET_KEY to the new key wherever SiteSense reads it (.env, systemd, compose), then start SiteSense.");
+      if (pinAuthSecret) lines.push(`BETTER_AUTH_SECRET=${pinAuthSecret}`);
+      writeFileSync(f, lines.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
+      out(`Updated SITESENSE_SECRET_KEY in ${f}.${pinAuthSecret ? " Added BETTER_AUTH_SECRET (the sign-in secret so far), so sessions and two-factor keep working." : ""}`);
+    } else {
+      out("Now set SITESENSE_SECRET_KEY to the new key wherever SiteSense reads it (.env, systemd, compose), then start SiteSense.");
+      if (pinAuthSecret) out("Also set BETTER_AUTH_SECRET to the value printed by `sitesense secrets auth-secret` (run it with the OLD key) before switching keys; otherwise everyone is signed out and two-factor secrets cannot be read.");
+    }
     out("Keep the old key until you have checked that deliveries work.");
   });
 }

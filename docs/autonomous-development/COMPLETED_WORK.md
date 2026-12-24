@@ -2,6 +2,16 @@
 
 Newest first. Each entry gives the commit, what changed and how it was verified.
 
+## Cycle 34 (2026-12-23): sign-in on Better Auth (user request)
+
+- **`packages/auth`**: Better Auth 1.7.32 (`createAuth`, `authConfigFromEnv`, `handleAuthRequest` with SiteSense's database rate limits and client-address rule, SMTP mailer for reset and verification links). Route `/api/auth/[...all]`.
+- **Methods**: email and password (scrypt hashes from before kept), passkeys (`@better-auth/passkey`, UV required), TOTP two-factor with backup codes, Google and GitHub for existing users with a confirmed matching email, Turnstile on password sign-in and email requests. No self-registration.
+- **Database**: migration 0019 (new auth tables, password hashes moved to `auth_accounts`, emails lowercased, old `sessions` dropped). Backups include accounts, passkeys and two-factor; sessions and verification tokens excluded.
+- **Web**: new sign-in page (only configured methods), forgot/reset password pages, Account security (passkeys, two-factor, linked accounts, password, sessions), Settings → Members (add with role, confirm email or send invitation, remove). CSP adds Turnstile only on the sign-in pages when configured.
+- **CLI**: `users add|disable|enable`, `secrets auth-secret`, `secrets rotate --write-env` pins the sign-in secret, `doctor` reports the sign-in configuration.
+- **Neon readiness**: `sslmode=require` → verified TLS, `channel_binding` → SCRAM-SHA-256-PLUS (`pgPoolConfig`); runbook in docs/authentication.md.
+- **Tests**: `tests/auth.test.ts` (35), `tests/users-cli.test.ts` (2), `tests/pg-tls.test.ts` (3), CSP test, rewritten session tests in `tests/database.test.ts` and `apps/web/test/login.test.ts` (TEST_HISTORY explains each). Browser check of the built app with Cloudflare's test keys.
+
 ## Cycle 33 (2026-12-23): Docker image on Node.js 26, re-enable plugins from the app (Phase E2)
 
 - **Docker image on Node.js 26** (`node:26-bookworm-slim`, both stages): isolated plugins get Node.js's own network denial in the image without `allowWeakNetworkIsolation`. Node.js 25+ no longer bundles corepack, so pnpm 11.23.0 is installed with npm. Before switching, the whole suite was run locally on Node.js 26.13.1 against PostgreSQL 17: 434 passed, 7 skipped.

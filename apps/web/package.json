@@ -9,8 +9,10 @@
     "start": "next start"
   },
   "dependencies": {
+    "@better-auth/passkey": "1.7.32",
     "@sitesense/adapters": "workspace:*",
     "@sitesense/ai": "workspace:*",
+    "@sitesense/auth": "workspace:*",
     "@sitesense/autopilot": "workspace:*",
     "@sitesense/competitor-graph": "workspace:*",
     "@sitesense/content": "workspace:*",
@@ -27,6 +29,7 @@
     "@sitesense/rank-sense": "workspace:*",
     "@sitesense/renderer": "workspace:*",
     "@sitesense/site-audit": "workspace:*",
+    "better-auth": "1.7.32",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

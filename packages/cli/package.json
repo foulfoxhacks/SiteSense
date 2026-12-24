@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@sitesense/auth": "workspace:*",
     "@sitesense/core": "workspace:*",
     "@sitesense/crawling": "workspace:*",
     "@sitesense/site-audit": "workspace:*",

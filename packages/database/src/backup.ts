@@ -13,15 +13,18 @@ import { sql } from "drizzle-orm";
 import type { Db } from "./client";
 
 export const BACKUP_TABLES = [
-  "organizations", "users", "sessions", "workspaces", "memberships", "api_keys", "projects", "websites", "integrations",
+  "organizations", "users", "auth_accounts", "auth_two_factors", "auth_passkeys", "workspaces", "memberships", "api_keys", "projects", "websites", "integrations",
   "policy_rules", "resource_budgets", "crawls", "crawl_pages", "crawl_links", "findings", "duplicate_clusters", "page_stats",
   "actions", "action_events", "jobs", "health_checks", "incidents", "audit_events", "notifications",
   "webhooks", "webhook_deliveries", "email_deliveries", "competitors", "competitor_crawls", "competitor_pages", "backlinks", "gsc_syncs", "gsc_rows",
   "conversion_sites", "conversion_goals", "conversion_funnels", "experiments", "conversion_events", "experiment_exposures", "ai_calls", "content_drafts", "github_repo_snapshots", "chat_deliveries", "social_posts", "social_post_approvals", "site_connections", "remediations", "remediation_approvals",
 ] as const;
 
-/** Tables deliberately left out of backups: runtime state that is rebuilt when processes start. */
-export const BACKUP_EXCLUDED = ["workers", "leases", "integration_health", "rate_limits", "job_claims", "oauth_states", "plugin_status", "plugin_enable_requests"] as const;
+/**
+ * Tables deliberately left out of backups: runtime state that is rebuilt when processes start.
+ * auth_sessions and auth_verifications are short-lived sign-in state: after a restore everyone signs in again.
+ */
+export const BACKUP_EXCLUDED = ["auth_sessions", "auth_verifications", "workers", "leases", "integration_health", "rate_limits", "job_claims", "oauth_states", "plugin_status", "plugin_enable_requests"] as const;
 
 const FORMAT = "sitesense-backup/1";
 

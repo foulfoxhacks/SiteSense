@@ -37,6 +37,8 @@ export const NAV: NavGroup[] = [
     { href: "/app/operations", label: "Health & recovery" },
   ] },
   { label: "Settings", items: [
+    { href: "/app/account", label: "Account security" },
+    { href: "/app/settings/members", label: "Members" },
     { href: "/app/settings/api-keys", label: "API keys" },
     { href: "/app/settings/webhooks", label: "Webhooks" },
     { href: "/app/settings/email", label: "Email" },

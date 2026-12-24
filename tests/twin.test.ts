@@ -161,7 +161,7 @@ describe("remediation previews", () => {
   it("previews Next.js at source level, refuses viewers and applied changes", async () => {
     const { s, ws, owner, site, root, original } = await setup("nextjs-app");
     const { remediation: r } = await proposeRemediation(h.db, ws, { kind: "user", id: owner.id, role: "owner" }, { websiteId: site.id, ops: [{ kind: "set-title", path: "/about", value: "About us" }] }, { secretKey: KEY });
-    const [u] = await h.db.insert(repo.schema.users).values({ email: `v-${Math.random()}@example.test`, name: "V", passwordHash: "x" }).returning();
+    const [u] = await h.db.insert(repo.schema.users).values({ email: `v-${Math.random()}@example.test`, name: "V" }).returning();
     await h.db.insert(repo.schema.memberships).values({ workspaceId: s.workspace.id, userId: u!.id, role: "viewer" });
     await expect(requestPreview(h.db, ws, { id: u!.id, role: "viewer", name: "V" }, r.id)).rejects.toMatchObject({ code: "forbidden" });
     await requestPreview(h.db, ws, owner, r.id);

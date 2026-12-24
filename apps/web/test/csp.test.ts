@@ -36,6 +36,33 @@ describe("content security policy", () => {
     expect(seen.size).toBe(3);
   });
 
+  it("adds Cloudflare Turnstile's script and frame source only on the sign-in pages, and only when it is configured", () => {
+    const off = buildCsp("n1==", false);
+    expect(off).not.toContain("challenges.cloudflare.com");
+    expect(directive(off, "frame-src")).toBe("");
+    const on = buildCsp("n1==", false, { turnstile: true });
+    expect(directive(on, "script-src")).toBe("script-src 'self' 'nonce-n1==' 'strict-dynamic' https://challenges.cloudflare.com");
+    expect(directive(on, "frame-src")).toBe("frame-src https://challenges.cloudflare.com");
+    // Nothing else is widened: no inline code, connections and forms stay on SiteSense.
+    expect(on).not.toContain("unsafe-inline");
+    expect(directive(on, "connect-src")).toBe("connect-src 'self'");
+    expect(directive(on, "style-src")).toBe(directive(off, "style-src"));
+    expect(directive(on, "form-action")).toBe(directive(off, "form-action"));
+
+    const before = process.env.TURNSTILE_SITE_KEY;
+    try {
+      delete process.env.TURNSTILE_SITE_KEY;
+      expect(proxy(new NextRequest("http://127.0.0.1/login")).headers.get("content-security-policy")).not.toContain("cloudflare");
+      process.env.TURNSTILE_SITE_KEY = "1x00000000000000000000AA";
+      expect(directive(proxy(new NextRequest("http://127.0.0.1/login")).headers.get("content-security-policy")!, "frame-src")).toBe("frame-src https://challenges.cloudflare.com");
+      expect(directive(proxy(new NextRequest("http://127.0.0.1/forgot-password")).headers.get("content-security-policy")!, "frame-src")).toBe("frame-src https://challenges.cloudflare.com");
+      for (const p of ["/app", "/app/account", "/setup", "/reset-password"]) expect(proxy(new NextRequest(`http://127.0.0.1${p}`)).headers.get("content-security-policy"), p).not.toContain("cloudflare");
+    } finally {
+      if (before === undefined) delete process.env.TURNSTILE_SITE_KEY;
+      else process.env.TURNSTILE_SITE_KEY = before;
+    }
+  });
+
   it("covers pages but not API routes or build assets", () => {
     const re = new RegExp(`^${config.matcher[0]!.source.replace("/((?!", "/(?!(?:").replace(").*)", ")).*")}$`);
     for (const p of ["/", "/login", "/app", "/app/settings/email"]) expect(re.test(p), p).toBe(true);

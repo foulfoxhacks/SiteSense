@@ -12,22 +12,91 @@ const ws = () => uuid("workspace_id").notNull().references(() => workspaces.id, 
 // ---- Tenancy & identity ------------------------------------------------------
 export const organizations = pgTable("organizations", { id: id(), name: text("name").notNull(), createdAt: createdAt() });
 
+/**
+ * Users. Sign-in is handled by Better Auth (packages/auth), which uses this table as its "user"
+ * model: passwords live in auth_accounts (provider "credential"), never here. Emails are stored in
+ * lower case (Better Auth looks them up that way; migration 0019 lower-cased existing rows).
+ */
 export const users = pgTable("users", {
   id: id(),
   email: text("email").notNull(),
   name: text("name").notNull(),
-  passwordHash: text("password_hash").notNull(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  twoFactorEnabled: boolean("two_factor_enabled").notNull().default(false),
   disabled: boolean("disabled").notNull().default(false),
   createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => [uniqueIndex("users_email_uq").on(sql`lower(${t.email})`)]);
 
-export const sessions = pgTable("sessions", {
+/** Better Auth sessions. The cookie carries the token plus an HMAC signature made with the auth secret. */
+export const authSessions = pgTable("auth_sessions", {
   id: id(),
   userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  tokenHash: text("token_hash").notNull().unique(),
+  token: text("token").notNull().unique(),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("auth_sessions_user").on(t.userId)]);
+
+/**
+ * Better Auth accounts: one per sign-in method of a user. provider "credential" holds the password
+ * hash (SiteSense's scrypt format, so hashes from before Better Auth keep working); "google" and
+ * "github" hold the provider's subject and tokens.
+ */
+export const authAccounts = pgTable("auth_accounts", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: timestamp("access_token_expires_at", { withTimezone: true }),
+  refreshTokenExpiresAt: timestamp("refresh_token_expires_at", { withTimezone: true }),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [uniqueIndex("auth_accounts_provider_uq").on(t.providerId, t.accountId), index("auth_accounts_user").on(t.userId)]);
+
+/** Better Auth verification values (password reset tokens, OAuth state, WebAuthn challenges). */
+export const authVerifications = pgTable("auth_verifications", {
+  id: id(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
   expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
   createdAt: createdAt(),
-});
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [index("auth_verifications_identifier").on(t.identifier)]);
+
+/** TOTP secrets and backup codes (encrypted by Better Auth with the auth secret). */
+export const authTwoFactors = pgTable("auth_two_factors", {
+  id: id(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  secret: text("secret").notNull(),
+  backupCodes: text("backup_codes").notNull(),
+  verified: boolean("verified").notNull().default(true),
+  failedVerificationCount: integer("failed_verification_count").notNull().default(0),
+  lockedUntil: timestamp("locked_until", { withTimezone: true }),
+}, (t) => [index("auth_two_factors_user").on(t.userId), index("auth_two_factors_secret").on(t.secret)]);
+
+/** WebAuthn credentials (passkeys). */
+export const authPasskeys = pgTable("auth_passkeys", {
+  id: id(),
+  name: text("name"),
+  publicKey: text("public_key").notNull(),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  credentialID: text("credential_id").notNull(),
+  counter: integer("counter").notNull(),
+  deviceType: text("device_type").notNull(),
+  backedUp: boolean("backed_up").notNull(),
+  transports: text("transports"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow(),
+  aaguid: text("aaguid"),
+}, (t) => [index("auth_passkeys_user").on(t.userId), uniqueIndex("auth_passkeys_credential_uq").on(t.credentialID)]);
 
 export const workspaces = pgTable("workspaces", {
   id: id(),

@@ -37,24 +37,35 @@ describe("connection pool", () => {
 });
 
 describe("authentication", () => {
-  it("authenticates, issues sessions and rejects bad credentials", async () => {
+  // Sessions moved to Better Auth in cycle 34: issuing and ending them is covered over HTTP in tests/auth.test.ts.
+  // Here: the stored credential (auth_accounts) and the repository functions that end sessions.
+  it("authenticates against the stored credential and rejects bad credentials", async () => {
     const s = await seedWorkspace(h, "Auth@Example.test");
+    expect(s.user.email).toBe("auth@example.test");
     expect(await repo.authenticate(h.db, "auth@example.test", "correct horse battery")).toMatchObject({ id: s.user.id });
+    expect(await repo.authenticate(h.db, "AUTH@example.test", "correct horse battery")).toMatchObject({ id: s.user.id });
     expect(await repo.authenticate(h.db, "auth@example.test", "wrong password")).toBeNull();
     expect(await repo.authenticate(h.db, "nobody@example.test", "whatever123")).toBeNull();
-    const token = await repo.createSession(h.db, s.user.id);
-    expect((await repo.sessionUser(h.db, token))?.id).toBe(s.user.id);
-    await repo.deleteSession(h.db, token);
-    expect(await repo.sessionUser(h.db, token)).toBeNull();
+    const [acc] = await h.db.select().from(repo.schema.authAccounts).where(sql`${repo.schema.authAccounts.userId} = ${s.user.id}`);
+    expect(acc).toMatchObject({ providerId: "credential", accountId: s.user.id });
+    expect(acc!.password).toMatch(/^scrypt\$/);
+    await repo.setUserDisabled(h.db, s.user.email, true);
+    expect(await repo.authenticate(h.db, "auth@example.test", "correct horse battery")).toBeNull();
   });
   it("resets a password and signs out existing sessions", async () => {
     const s = await seedWorkspace(h, "reset@example.test");
-    const token = await repo.createSession(h.db, s.user.id);
+    const expires = new Date(Date.now() + 3600_000);
+    await h.db.insert(repo.schema.authSessions).values([{ userId: s.user.id, token: "t1", expiresAt: expires }, { userId: s.user.id, token: "t2", expiresAt: expires }]);
     expect(await repo.resetPassword(h.db, "RESET@example.test", "a brand new passphrase")).toBe(true);
-    expect(await repo.sessionUser(h.db, token)).toBeNull();
+    expect(await h.db.select().from(repo.schema.authSessions).where(sql`${repo.schema.authSessions.userId} = ${s.user.id}`)).toEqual([]);
     expect(await repo.authenticate(h.db, "reset@example.test", "correct horse battery")).toBeNull();
     expect(await repo.authenticate(h.db, "reset@example.test", "a brand new passphrase")).toMatchObject({ id: s.user.id });
     expect(await repo.resetPassword(h.db, "missing@example.test", "a brand new passphrase")).toBe(false);
+    // A user without a password (invited, signs in with Google) gets one.
+    const invited = await repo.addMember(h.db, { workspaceId: s.workspace.id, email: "nopw@example.test", role: "viewer" });
+    expect(await repo.authenticate(h.db, "nopw@example.test", "first password 1")).toBeNull();
+    expect(await repo.resetPassword(h.db, "nopw@example.test", "first password 1")).toBe(true);
+    expect(await repo.authenticate(h.db, "nopw@example.test", "first password 1")).toMatchObject({ id: invited.user.id });
   });
   it("stores only hashes of API keys and honours revocation", async () => {
     const s = await seedWorkspace(h);

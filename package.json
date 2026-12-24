@@ -22,6 +22,7 @@
     "@modelcontextprotocol/client": "2.6.0",
     "@sitesense/adapters": "workspace:*",
     "@sitesense/ai": "workspace:*",
+    "@sitesense/auth": "workspace:*",
     "@sitesense/autopilot": "workspace:*",
     "@sitesense/competitor-graph": "workspace:*",
     "@sitesense/content": "workspace:*",

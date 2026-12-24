@@ -1,5 +1,6 @@
 import "server-only";
 import * as repo from "@sitesense/database";
+import { AUTH_LIMITS, clientAddress } from "@sitesense/auth";
 import { db } from "./db";
 
 /**
@@ -7,12 +8,12 @@ import { db } from "./db";
  * (repo.rateLimitHit), so running several web processes does not multiply the limits.
  */
 export const LIMITS = {
-  /** Sign-in attempts per client address and email. */
-  login: { limit: 8, windowMs: 15 * 60_000 },
+  /** Sign-in attempts per client address and email (enforced in @sitesense/auth's handler). */
+  login: AUTH_LIMITS.login,
   /** Requests per valid API key. */
   apiKey: { limit: 120, windowMs: 60_000 },
   /** Sign-in attempts per email from all addresses (addresses can be forged without a reverse proxy). */
-  loginPerEmail: { limit: 30, windowMs: 15 * 60_000 },
+  loginPerEmail: AUTH_LIMITS.loginPerEmail,
   /** Requests with an unknown or revoked API key, per client address. */
   invalidApiKey: { limit: 30, windowMs: 10 * 60_000 },
   /** Requests with an unknown or revoked API key from all addresses together. */
@@ -41,7 +42,6 @@ export async function rateLimited(key: string, limit: number): Promise<{ limited
  * (per email, global) cover that case.
  */
 export function clientIp(headers: Headers): string {
-  const xff = headers.get("x-forwarded-for");
-  const last = xff?.split(",").map((s) => s.trim()).filter(Boolean).at(-1);
-  return (last || headers.get("x-real-ip")?.trim() || "unknown").slice(0, 64);
+  // One rule for the whole app, sign-in included (Better Auth gets the same value from @sitesense/auth).
+  return clientAddress(headers);
 }

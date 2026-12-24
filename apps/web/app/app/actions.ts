@@ -1,5 +1,5 @@
 "use server";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import * as repo from "@sitesense/database";
@@ -10,7 +10,9 @@ import { approve, cancel, propose } from "@sitesense/autopilot";
 import { canModifyPolicies, type BudgetKind, type Permission } from "@sitesense/policies";
 import { enablePlugin, listLoadedPlugins } from "@sitesense/plugins";
 import { db } from "@/lib/db";
-import { requirePermission, requireSession, SESSION_COOKIE, WS_COOKIE } from "@/lib/auth";
+import { requirePermission, requireSession, WS_COOKIE } from "@/lib/auth";
+import { getAuth } from "@/lib/auth-server";
+import { withClientAddress } from "@sitesense/auth";
 
 export type FormState = { error?: string; ok?: string; secret?: string } | undefined;
 
@@ -36,10 +38,8 @@ export async function toggleTheme(formData: FormData) {
 }
 
 export async function logout() {
-  const jar = await cookies();
-  const t = jar.get(SESSION_COOKIE)?.value;
-  if (t) await repo.deleteSession(await db(), t);
-  jar.delete(SESSION_COOKIE);
+  // Deletes the session row and clears the cookie (nextCookies() applies Better Auth's Set-Cookie here).
+  await (await getAuth()).api.signOut({ headers: withClientAddress(await headers()) }).catch(() => undefined);
   redirect("/login");
 }
 

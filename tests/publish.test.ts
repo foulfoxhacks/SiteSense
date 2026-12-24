@@ -37,7 +37,7 @@ const drain = async () => {
   }
 };
 async function member(s: Seeded, role: Person["role"]): Promise<Person> {
-  const [u] = await h.db.insert(repo.schema.users).values({ email: `${role}-${Math.random().toString(36).slice(2)}@example.test`, name: `The ${role}`, passwordHash: "x" }).returning();
+  const [u] = await h.db.insert(repo.schema.users).values({ email: `${role}-${Math.random().toString(36).slice(2)}@example.test`, name: `The ${role}` }).returning();
   await h.db.insert(repo.schema.memberships).values({ workspaceId: s.workspace.id, userId: u!.id, role });
   return { id: u!.id, role, name: u!.name };
 }

@@ -2,8 +2,9 @@
 
 ## Accounts and sessions
 
-- Passwords are hashed with scrypt and must be at least 10 characters. Sign-in is rate-limited to 8 attempts per 15 minutes per address and email, and 30 per 15 minutes per email from all addresses. It does the same amount of work for unknown users.
-- Session tokens are random. Only their SHA-256 hash is stored, and they expire after 7 days. Cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` in production.
+- Sign-in runs on Better Auth inside SiteSense: email and password, passkeys, two-factor (TOTP and backup codes), and optionally Google, GitHub and Cloudflare Turnstile. There is no self-registration, and Google/GitHub only sign in existing users with a confirmed, matching email. See [authentication.md](authentication.md).
+- Passwords are hashed with scrypt and must be 10 to 256 characters. Password sign-in is rate-limited to 8 attempts per 15 minutes per address and email, and 30 per 15 minutes per email from all addresses. It does the same amount of work for unknown users.
+- Session tokens are random and stored in `auth_sessions`; the cookie carries the token with an HMAC signature. Sessions expire after 7 days (extended daily while used). Cookies are `HttpOnly` and `SameSite=Lax`, and `Secure` over HTTPS. Password resets, disabling a user and removing a member end their sessions.
 - Roles are owner, admin, editor and viewer. Each permission check happens on the server, per workspace.
 
 ## API keys

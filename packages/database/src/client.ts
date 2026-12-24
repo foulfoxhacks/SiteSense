@@ -56,10 +56,27 @@ export function defaultDatabaseUrl(): string {
   return process.env.DATABASE_URL ?? `pglite://${resolve(process.env.SITESENSE_DATA_DIR ?? ".sitesense-data", "db")}`;
 }
 
+/**
+ * node-postgres settings for a postgres:// URL, including hosted databases such as Neon:
+ * - `sslmode=require` (what Neon's dashboard gives) already means "verify the certificate and host
+ *   name" in node-postgres 8; SiteSense spells it `verify-full` so the behaviour is explicit and the
+ *   driver's deprecation warning does not appear. `uselibpqcompat=true` keeps libpq's meanings instead.
+ * - `channel_binding=require|prefer` (also in Neon's URLs) turns on SCRAM-SHA-256-PLUS, which ties
+ *   the password exchange to the TLS connection. node-postgres uses it whenever the server offers it;
+ *   it cannot refuse a server that does not (certificate verification still authenticates the server).
+ */
+export function pgPoolConfig(url: string, max = Number(process.env.SITESENSE_DB_POOL ?? 10)) {
+  const u = new URL(url);
+  const binding = u.searchParams.get("channel_binding");
+  u.searchParams.delete("channel_binding");
+  if (u.searchParams.get("sslmode") === "require" && u.searchParams.get("uselibpqcompat") !== "true") u.searchParams.set("sslmode", "verify-full");
+  return { connectionString: u.toString(), max, enableChannelBinding: binding === "require" || binding === "prefer" };
+}
+
 export async function openDatabase(url = defaultDatabaseUrl()): Promise<DbHandle> {
   if (url.startsWith("postgres://") || url.startsWith("postgresql://")) {
     const pg = await import("pg");
-    const pool = new pg.default.Pool({ connectionString: url, max: Number(process.env.SITESENSE_DB_POOL ?? 10) });
+    const pool = new pg.default.Pool(pgPoolConfig(url));
     // An idle pooled connection can be closed by the server (restart, failover, pg_terminate_backend).
     // node-postgres reports that as an "error" event on the pool; without a listener it crashes the
     // process. The pool discards that connection and opens a new one for the next query.

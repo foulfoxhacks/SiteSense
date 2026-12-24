@@ -1,11 +1,12 @@
 import "server-only";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { withClientAddress } from "@sitesense/auth";
 import * as repo from "@sitesense/database";
 import { principalHas, type Permission, type Principal, type Role } from "@sitesense/policies";
 import { db } from "./db";
+import { getAuth } from "./auth-server";
 
-export const SESSION_COOKIE = "ss_session";
 export const WS_COOKIE = "ss_ws";
 
 export interface SessionContext {
@@ -17,13 +18,18 @@ export interface SessionContext {
   can: (p: Permission) => boolean;
 }
 
+/**
+ * The signed-in user (a Better Auth session) with their workspaces and role. Null when there is no
+ * valid session, the user is disabled, or they belong to no workspace.
+ */
 export async function getSession(): Promise<SessionContext | null> {
   const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
-  if (!token) return null;
+  const auth = await getAuth();
+  const session = await auth.api.getSession({ headers: withClientAddress(await headers()) });
+  if (!session) return null;
   const d = await db();
-  const user = await repo.sessionUser(d, token);
-  if (!user) return null;
+  const user = await repo.getUser(d, session.user.id);
+  if (!user || user.disabled) return null;
   const ms = await repo.membershipsOf(d, user.id);
   if (!ms.length) return null;
   const chosen = ms.find((m) => m.workspace.id === jar.get(WS_COOKIE)?.value) ?? ms[0]!;

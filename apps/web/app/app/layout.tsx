@@ -41,6 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
               <div className="absolute right-0 mt-1 w-56 rounded-md border border-line-strong bg-surface p-2 text-[13px] shadow-xl">
                 <p className="truncate px-2 py-1">{s.user.email}</p>
                 <p className="px-2 pb-2 text-[12px] text-muted">Role: {s.role}</p>
+                <Link href="/app/account" className="block rounded px-2 py-1.5 hover:bg-raised">Account security</Link>
                 <form action={toggleTheme}><input type="hidden" name="back" value={path} /><button className="w-full rounded px-2 py-1.5 text-left hover:bg-raised" type="submit">Switch to light or dark theme</button></form>
                 <form action={logout}><button className="w-full rounded px-2 py-1.5 text-left hover:bg-raised" type="submit">Sign out</button></form>
               </div>

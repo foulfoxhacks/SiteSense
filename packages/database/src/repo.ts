@@ -30,7 +30,8 @@ export const DEFAULT_BUDGETS: Array<{ kind: BudgetKind; limit: number }> = [
 export async function bootstrap(db: Db, input: { organization: string; workspace: string; email: string; name: string; password: string }) {
   return db.transaction(async (tx) => {
     const [org] = await tx.insert(t.organizations).values({ name: input.organization }).returning();
-    const [user] = await tx.insert(t.users).values({ email: input.email, name: input.name, passwordHash: hashPassword(input.password) }).returning();
+    const [user] = await tx.insert(t.users).values({ email: input.email.trim().toLowerCase(), name: input.name }).returning();
+    await tx.insert(t.authAccounts).values({ userId: user!.id, providerId: "credential", accountId: user!.id, password: hashPassword(input.password) });
     const slug = input.workspace.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "workspace";
     const [workspace] = await tx.insert(t.workspaces).values({ organizationId: org!.id, name: input.workspace, slug: `${slug}-${randomToken(3).toLowerCase()}` }).returning();
     await tx.insert(t.memberships).values({ workspaceId: workspace!.id, userId: user!.id, role: "owner" });
@@ -52,43 +53,151 @@ export async function userCount(db: Db): Promise<number> {
   return r?.n ?? 0;
 }
 
+/** Hash used to spend the same work when no user matches, so timing does not reveal which emails exist. */
+const DUMMY_HASH = "scrypt$AAAAAAAAAAAAAAAAAAAAAA$" + "A".repeat(86);
+
+export async function findUserByEmail(db: Db, email: string) {
+  const [u] = await db.select().from(t.users).where(sql`lower(${t.users.email}) = lower(${email.trim()})`);
+  return u ?? null;
+}
+
+export async function getUser(db: Db, id: string) {
+  const [u] = await db.select().from(t.users).where(eq(t.users.id, id));
+  return u ?? null;
+}
+
+/** Whether the user has a password, and whether two-factor is on (Account security page). */
+export async function signInMethodsOf(db: Db, userId: string) {
+  const u = await getUser(db, userId);
+  const [acc] = await db.select({ id: t.authAccounts.id }).from(t.authAccounts)
+    .where(and(eq(t.authAccounts.userId, userId), eq(t.authAccounts.providerId, "credential"), sql`${t.authAccounts.password} IS NOT NULL`));
+  return { hasPassword: !!acc, twoFactorEnabled: !!u?.twoFactorEnabled, emailVerified: !!u?.emailVerified };
+}
+
+/** Marks a user's email as confirmed by an administrator (lets Google/GitHub sign in that user). */
+export async function setEmailVerified(db: Db, userId: string, verified: boolean) {
+  await db.update(t.users).set({ emailVerified: verified, updatedAt: new Date() }).where(eq(t.users.id, userId));
+}
+
+/**
+ * Checks an email and password against the stored credential (auth_accounts, provider "credential").
+ * The web app signs in through Better Auth; this is for the CLI and tests, and it uses the same hash
+ * format, so both agree on every password.
+ */
 export async function authenticate(db: Db, email: string, password: string) {
-  const [u] = await db.select().from(t.users).where(sql`lower(${t.users.email}) = lower(${email})`);
-  // Constant-ish work even when the user does not exist.
-  if (!u) {
-    verifyPassword(password, "scrypt$AAAAAAAAAAAAAAAAAAAAAA$" + "A".repeat(86));
+  const u = await findUserByEmail(db, email);
+  const [acc] = u ? await db.select().from(t.authAccounts).where(and(eq(t.authAccounts.userId, u.id), eq(t.authAccounts.providerId, "credential"))) : [];
+  if (!u || !acc?.password) {
+    verifyPassword(password, DUMMY_HASH);
     return null;
   }
-  if (u.disabled || !verifyPassword(password, u.passwordHash)) return null;
+  if (u.disabled || !verifyPassword(password, acc.password)) return null;
   return u;
 }
 
-export async function createSession(db: Db, userId: string, ttlHours = 24 * 7) {
-  const token = randomToken();
-  await db.insert(t.sessions).values({ userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + ttlHours * 3600_000) });
-  return token;
-}
-
-export async function sessionUser(db: Db, token: string) {
-  const [r] = await db
-    .select({ user: t.users, session: t.sessions })
-    .from(t.sessions)
-    .innerJoin(t.users, eq(t.users.id, t.sessions.userId))
-    .where(and(eq(t.sessions.tokenHash, sha256(token)), sql`${t.sessions.expiresAt} > now()`, eq(t.users.disabled, false)));
-  return r?.user ?? null;
+/** Ends every session of a user (password reset, disabling, removal). Returns how many ended. */
+export async function revokeUserSessions(db: Db, userId: string): Promise<number> {
+  const r = await db.delete(t.authSessions).where(eq(t.authSessions.userId, userId)).returning({ id: t.authSessions.id });
+  return r.length;
 }
 
 /** Sets a new password and ends every session of that user. Returns false when no user has that email. */
 export async function resetPassword(db: Db, email: string, password: string) {
   const hash = hashPassword(password);
-  const [u] = await db.update(t.users).set({ passwordHash: hash }).where(sql`lower(${t.users.email}) = lower(${email})`).returning({ id: t.users.id });
+  const u = await findUserByEmail(db, email);
   if (!u) return false;
-  await db.delete(t.sessions).where(eq(t.sessions.userId, u.id));
+  await db.transaction(async (tx) => {
+    const [acc] = await tx.select({ id: t.authAccounts.id }).from(t.authAccounts).where(and(eq(t.authAccounts.userId, u.id), eq(t.authAccounts.providerId, "credential")));
+    if (acc) await tx.update(t.authAccounts).set({ password: hash, updatedAt: new Date() }).where(eq(t.authAccounts.id, acc.id));
+    else await tx.insert(t.authAccounts).values({ userId: u.id, providerId: "credential", accountId: u.id, password: hash });
+    await tx.delete(t.authSessions).where(eq(t.authSessions.userId, u.id));
+  });
   return true;
 }
 
-export async function deleteSession(db: Db, token: string) {
-  await db.delete(t.sessions).where(eq(t.sessions.tokenHash, sha256(token)));
+/** Disables or re-enables a user. Disabling ends their sessions; Better Auth refuses new ones (packages/auth). */
+export async function setUserDisabled(db: Db, email: string, disabled: boolean) {
+  const u = await findUserByEmail(db, email);
+  if (!u) return false;
+  await db.update(t.users).set({ disabled, updatedAt: new Date() }).where(eq(t.users.id, u.id));
+  if (disabled) await revokeUserSessions(db, u.id);
+  return true;
+}
+
+/**
+ * Adds a user to a workspace with a role (an administrator's invitation). Creates the user when no
+ * account has that email, without a password unless one is given: the person then signs in with
+ * Google or GitHub under that verified email, a passkey added later, a reset link (when email is set
+ * up) or a password an administrator sets with `sitesense users reset-password`.
+ * There is no open self-registration: this, /setup and `sitesense init` are the only ways users appear.
+ */
+export async function addMember(db: Db, input: { workspaceId: string; email: string; name?: string; role: Role; password?: string; invitedBy?: string }) {
+  const email = input.email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Enter a valid email address");
+  if (input.password !== undefined) hashPassword(input.password); // validates the length before writing anything
+  return db.transaction(async (tx) => {
+    let [user] = await tx.select().from(t.users).where(sql`lower(${t.users.email}) = ${email}`);
+    const created = !user;
+    if (!user) {
+      [user] = await tx.insert(t.users).values({ email, name: input.name?.trim() || email.split("@")[0]! }).returning();
+      if (input.password !== undefined) await tx.insert(t.authAccounts).values({ userId: user!.id, providerId: "credential", accountId: user!.id, password: hashPassword(input.password) });
+    }
+    const [existing] = await tx.select().from(t.memberships).where(and(eq(t.memberships.workspaceId, input.workspaceId), eq(t.memberships.userId, user!.id)));
+    if (existing) throw new Error(`${email} is already a member of this workspace`);
+    await tx.insert(t.memberships).values({ workspaceId: input.workspaceId, userId: user!.id, role: input.role });
+    await tx.insert(t.auditEvents).values({ workspaceId: input.workspaceId, actorKind: input.invitedBy ? "user" : "system", actorId: input.invitedBy ?? "cli", action: "member.add", target: user!.id, data: { role: input.role, createdUser: created } });
+    return { user: user!, created };
+  });
+}
+
+/**
+ * The SMTP connection used for sign-in emails (password reset, verification): the first connected
+ * email connection in the user's workspaces, oldest membership first. Without a user, any connected
+ * one (to tell whether sign-in emails can be sent at all). Includes the encrypted credential.
+ */
+export async function smtpConnectionForUser(db: Db, userId?: string) {
+  const base = db.select({ c: t.integrations }).from(t.integrations);
+  const rows = userId
+    ? await base.innerJoin(t.memberships, and(eq(t.memberships.workspaceId, t.integrations.workspaceId), eq(t.memberships.userId, userId)))
+      .where(and(eq(t.integrations.provider, SMTP_PROVIDER), eq(t.integrations.status, "connected"))).orderBy(asc(t.memberships.createdAt), asc(t.integrations.createdAt)).limit(1)
+    : await base.where(and(eq(t.integrations.provider, SMTP_PROVIDER), eq(t.integrations.status, "connected"))).orderBy(asc(t.integrations.createdAt)).limit(1);
+  return rows[0]?.c ?? null;
+}
+
+/** Members of a workspace with their sign-in methods (for the Members page). */
+export async function listMembers(db: Db, workspaceId: string) {
+  const rows = await db
+    .select({ id: t.users.id, email: t.users.email, name: t.users.name, disabled: t.users.disabled, twoFactorEnabled: t.users.twoFactorEnabled, role: t.memberships.role, since: t.memberships.createdAt })
+    .from(t.memberships).innerJoin(t.users, eq(t.users.id, t.memberships.userId))
+    .where(eq(t.memberships.workspaceId, workspaceId)).orderBy(asc(t.users.email));
+  if (!rows.length) return [];
+  const accounts = await db.select({ userId: t.authAccounts.userId, providerId: t.authAccounts.providerId, hasPassword: sql<boolean>`${t.authAccounts.password} IS NOT NULL` })
+    .from(t.authAccounts).where(inArray(t.authAccounts.userId, rows.map((r) => r.id)));
+  const passkeys = await db.select({ userId: t.authPasskeys.userId, n: sql<number>`count(*)::int` }).from(t.authPasskeys)
+    .where(inArray(t.authPasskeys.userId, rows.map((r) => r.id))).groupBy(t.authPasskeys.userId);
+  return rows.map((r) => ({
+    ...r,
+    methods: [
+      ...accounts.filter((a) => a.userId === r.id && (a.providerId !== "credential" || a.hasPassword)).map((a) => (a.providerId === "credential" ? "password" : a.providerId)),
+      ...(passkeys.find((p) => p.userId === r.id)?.n ? ["passkey"] : []),
+    ],
+  }));
+}
+
+/** Removes a member from a workspace; refuses to remove the last owner. Ends the user's sessions. */
+export async function removeMember(db: Db, workspaceId: string, userId: string, actorId: string) {
+  return db.transaction(async (tx) => {
+    const [m] = await tx.select().from(t.memberships).where(and(eq(t.memberships.workspaceId, workspaceId), eq(t.memberships.userId, userId)));
+    if (!m) return false;
+    if (m.role === "owner") {
+      const [o] = await tx.select({ n: sql<number>`count(*)::int` }).from(t.memberships).where(and(eq(t.memberships.workspaceId, workspaceId), eq(t.memberships.role, "owner")));
+      if ((o?.n ?? 0) <= 1) throw new Error("A workspace needs at least one owner");
+    }
+    await tx.delete(t.memberships).where(eq(t.memberships.id, m.id));
+    await tx.delete(t.authSessions).where(eq(t.authSessions.userId, userId));
+    await tx.insert(t.auditEvents).values({ workspaceId, actorKind: "user", actorId, action: "member.remove", target: userId });
+    return true;
+  });
 }
 
 export async function membershipsOf(db: Db, userId: string) {

@@ -4,7 +4,7 @@ All settings are environment variables. The CLI reads `.env` from the current di
 
 | Variable | Default | Used by | Meaning |
 |---|---|---|---|
-| `DATABASE_URL` | `pglite://<SITESENSE_DATA_DIR>/db` | all | `postgres://…` for PostgreSQL, `pglite://<dir>` for embedded, `memory://` for an in-memory database (tests). |
+| `DATABASE_URL` | `pglite://<SITESENSE_DATA_DIR>/db` | all | `postgres://…` for PostgreSQL, `pglite://<dir>` for embedded, `memory://` for an in-memory database (tests). Hosted PostgreSQL such as Neon: use the URL as given (`?sslmode=require&channel_binding=require`); see [authentication.md](authentication.md#moving-to-neon). |
 | `SITESENSE_DATA_DIR` | `./.sitesense-data` | all | Embedded database, lock file and recovery state (`recovery/status.json`, `recovery/incidents.jsonl`). |
 | `SITESENSE_SECRET_KEY` | none; `init` generates one | web, worker, CLI | Key for AES-256-GCM encryption of stored credentials (webhook signing secrets, SMTP passwords). Losing it makes those credentials unrecoverable. To change it, see [Rotating the secret key](#rotating-the-secret-key). |
 | `SITESENSE_NEW_SECRET_KEY` | unset | CLI | Only for `sitesense secrets rotate`: the key to re-encrypt with. |
@@ -16,13 +16,21 @@ All settings are environment variables. The CLI reads `.env` from the current di
 | `SITESENSE_AUTO_MIGRATE` | unset | worker | `1` makes a standalone worker apply migrations on start. The web app always applies them. |
 | `SITESENSE_ALLOW_PGLITE_WORKER` | unset | worker | `1` lets the standalone worker open an embedded database. Only for when the web app is not running. |
 | `WORKER_HEALTH_PORT` | unset | worker | Exposes the worker's health check over HTTP on this port. |
-| `SITESENSE_PUBLIC_URL` | unset | web, worker | Base URL of the web app, for example `https://sitesense.example.com`. Email notifications then contain full links; without it they name the page path. Search Console needs it for its redirect URI. |
+| `SITESENSE_PUBLIC_URL` | unset (sign-in assumes `http://localhost:3000`) | web, worker | Base URL of the web app, for example `https://sitesense.example.com`. Sign-in uses it as its base URL and only trusted origin, passkeys use its host name as the relying party ID, and Google/GitHub redirect back to it. Email notifications then contain full links; without it they name the page path. Search Console needs it for its redirect URI. Set it in production. |
 | `SITESENSE_GOOGLE_CLIENT_ID` | unset | web, worker | Google OAuth client ID (Web application) for Search Console. See [search-console.md](search-console.md). |
 | `SITESENSE_GOOGLE_CLIENT_SECRET` | unset | web, worker | Its client secret. |
 | `SITESENSE_ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | web, worker | Sends AI calls to another origin, such as your own API gateway or the local mock (`scripts/anthropic-mock-server.ts`). The API key is sent there. See [ai.md](ai.md). |
 | `SITESENSE_GITHUB_API_BASE` | `https://api.github.com` | web, worker | Sends GitHub calls (and the token) to another origin, such as the local mock (`scripts/growth-mocks-server.ts`). See [developer-growth.md](developer-growth.md). |
 | `SITESENSE_DISCORD_API_BASE` | `https://discord.com/api` | web, worker | Sends Discord webhook calls (and the webhook secret) to another origin, such as the local mock. |
 | `SITESENSE_TELEGRAM_API_BASE` | `https://api.telegram.org` | web, worker | Sends Telegram Bot API calls (and the bot token) to another origin, such as the local mock. |
+| `BETTER_AUTH_SECRET` | derived from `SITESENSE_SECRET_KEY` | web | Sign-in secret (32+ characters): signs session cookies and encrypts two-factor secrets and provider tokens. Unset: derived from `SITESENSE_SECRET_KEY` (HMAC-SHA256 with a fixed label), so upgrades need no new variable. Changing it signs everyone out and makes stored two-factor secrets unreadable. See [authentication.md](authentication.md#secrets). |
+| `SITESENSE_GOOGLE_AUTH_CLIENT_ID` | unset | web | Google OAuth client for **sign-in** (separate from the Search Console client above; see [authentication.md](authentication.md#google-and-github)). Google sign-in is off unless both ID and secret are set. |
+| `SITESENSE_GOOGLE_AUTH_CLIENT_SECRET` | unset | web | Its client secret. |
+| `SITESENSE_GITHUB_AUTH_CLIENT_ID` | unset | web | GitHub OAuth app for sign-in. Off unless both are set. |
+| `SITESENSE_GITHUB_AUTH_CLIENT_SECRET` | unset | web | Its client secret. |
+| `TURNSTILE_SITE_KEY` | unset | web | Cloudflare Turnstile site key: shows the human check on the sign-in and password-reset pages. Off unless both Turnstile keys are set. |
+| `TURNSTILE_SECRET_KEY` | unset | web | Turnstile secret key, used server-side with Cloudflare's siteverify. |
+| `SITESENSE_TURNSTILE_VERIFY_URL` | Cloudflare's siteverify | web | Testing only: sends Turnstile checks (and the secret key) to another URL, such as a local mock. |
 | `NODE_EXTRA_CA_CERTS` | unset | worker, web | Standard Node.js setting: a PEM file of extra trusted CAs. Use it when your SMTP server has a certificate from a private CA. |
 | `SITESENSE_PLUGIN_DIR` | unset | web, worker, `sitesense mcp` | Folder of plugins to load at start (one subfolder per plugin). Plugins run isolated unless the policy marks them trusted; see [plugins.md](plugins.md). |
 | `SITESENSE_PLUGIN_POLICY` | unset | web, worker, `sitesense mcp` | JSON file with the plugin policy: trusted keys, unsigned plugins, approved capabilities and origins, trusted plugins, limits. Unset: unsigned plugins are refused and none are trusted. An unreadable or invalid file loads no plugins. See [plugins.md](plugins.md). |
@@ -43,7 +51,7 @@ Per-website crawl settings (page budget, depth, delay, recrawl interval, private
    export SITESENSE_NEW_SECRET_KEY="$(sitesense secrets generate)"
    ```
 4. Check first: `sitesense secrets rotate --dry-run` decrypts everything with the current key and changes nothing.
-5. Rotate: `sitesense secrets rotate`. Add `--write-env` to also replace `SITESENSE_SECRET_KEY` in `./.env`. Otherwise set `SITESENSE_SECRET_KEY` to the new key wherever SiteSense reads it (`.env`, systemd unit, compose file) yourself.
+5. Rotate: `sitesense secrets rotate`. Add `--write-env` to also replace `SITESENSE_SECRET_KEY` in `./.env`. With `--write-env`, when `BETTER_AUTH_SECRET` is unset, it also adds `BETTER_AUTH_SECRET` with the sign-in secret derived from the old key, so nobody is signed out and two-factor secrets stay readable. Otherwise set `SITESENSE_SECRET_KEY` to the new key wherever SiteSense reads it (`.env`, systemd unit, compose file) yourself, and first set `BETTER_AUTH_SECRET` to the output of `sitesense secrets auth-secret` (run with the old key).
 6. Start SiteSense and send a test webhook or email. Keep the old key until that works; with the backup from step 2 and the old key you can go back.
 
 If the current key is lost, the stored credentials cannot be recovered: remove those webhooks and email connections and add them again.

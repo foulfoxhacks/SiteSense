@@ -11,6 +11,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 | Schema upgrades from every earlier version, with data | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
 | Concurrent migrations (six connections, one database) | passed on PostgreSQL 17.12 after a fix (cycle 27) | `tests/pg-verification.test.ts` |
 | Backup → restore → compare every table (counts and row hashes) | passed on PGlite and PostgreSQL 17.12 (cycle 27) | `tests/pg-verification.test.ts` |
+| Sign-in (Better Auth, cycle 34) | every method tested: password with legacy hashes, passkeys (software authenticator), TOTP and backup codes, Google/GitHub (local OAuth mock), Turnstile (local siteverify mock; browser check with the real widget and Cloudflare's test keys), linking rules, no self-registration, revocation, rate limits; legacy-data migration on PGlite and PostgreSQL 17 | `tests/auth.test.ts`, `tests/pg-verification.test.ts` |
+| PostgreSQL over TLS with channel binding (Neon-style URL) | passed against a local TLS-only PostgreSQL 17 (cycle 34) | `tests/pg-tls.test.ts` |
 | Typecheck | clean | `pnpm typecheck` |
 | Web production build | succeeds | `pnpm --filter @sitesense/web build` |
 | Multi-worker end to end on PostgreSQL | passed | `scripts/e2e-multiworker.ts` with two `apps/worker` processes |
@@ -24,6 +26,8 @@ Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works 
 | Several worker processes under contention | passed on PostgreSQL 17.12 (cycle 28) | `tests/fabric-processes.test.ts`: 4 processes, 230 jobs, each side effect exactly once, concurrency limits held, stalled workers fenced |
 
 ## What works
+
+- **Sign-in**: Better Auth inside SiteSense (docs/authentication.md): email and password, passkeys, TOTP two-factor, optional Google/GitHub for existing users, optional Turnstile; members added by administrators or the CLI.
 
 - **Crawling**: robots.txt, sitemaps, redirect chains, budgets, rate limits, retries, checkpoint/resume, conditional requests, SSRF checks on every hop. HTML only.
 - **Technical audit**: 65 checks with evidence; new/persisting/resolved tracking. Includes schema.org vocabulary and Google rich-result property checks for JSON-LD, canonical chains/loops/targets, hreflang codes and targets (docs/audit-checks.md).
