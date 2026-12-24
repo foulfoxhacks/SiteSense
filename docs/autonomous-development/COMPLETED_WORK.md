@@ -10,6 +10,7 @@ Newest first. Each entry gives the commit, what changed and how it was verified.
 - **Web**: new sign-in page (only configured methods), forgot/reset password pages, Account security (passkeys, two-factor, linked accounts, password, sessions), Settings → Members (add with role, confirm email or send invitation, remove). CSP adds Turnstile only on the sign-in pages when configured.
 - **CLI**: `users add|disable|enable`, `secrets auth-secret`, `secrets rotate --write-env` pins the sign-in secret, `doctor` reports the sign-in configuration.
 - **Neon readiness**: `sslmode=require` → verified TLS, `channel_binding` → SCRAM-SHA-256-PLUS (`pgPoolConfig`); runbook in docs/authentication.md.
+- **CI**: run 51473564891 (commit 77da2ad), all seven jobs green (the first push, run 51473043803, failed typecheck on a test-only narrowing error, fixed in 77da2ad).
 - **Tests**: `tests/auth.test.ts` (35), `tests/users-cli.test.ts` (2), `tests/pg-tls.test.ts` (3), CSP test, rewritten session tests in `tests/database.test.ts` and `apps/web/test/login.test.ts` (TEST_HISTORY explains each). Browser check of the built app with Cloudflare's test keys.
 
 ## Cycle 33 (2026-12-23): Docker image on Node.js 26, re-enable plugins from the app (Phase E2)
