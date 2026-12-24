@@ -110,7 +110,7 @@ export function routeProvidersTo(mock: OAuthMock): () => void {
 
 export interface TurnstileMock { url: string; requests: Array<{ secret: string; response: string; remoteip?: string }>; close(): Promise<void> }
 
-/** Cloudflare siteverify: token "pass" succeeds (hostname localhost), anything else fails. */
+/** Cloudflare siteverify: token "pass" succeeds (action sitesense-login, hostname localhost); see below for the others. */
 export async function startTurnstileMock(): Promise<TurnstileMock> {
   const requests: TurnstileMock["requests"] = [];
   const server = http.createServer((req, res) => {
@@ -119,9 +119,11 @@ export async function startTurnstileMock(): Promise<TurnstileMock> {
     req.on("end", () => {
       const p = JSON.parse(body || "{}") as { secret: string; response: string; remoteip?: string };
       requests.push(p);
-      const ok = p.response === "pass";
+      // "pass": a token from SiteSense's widget on localhost. "other-action" / "other-host": a valid token
+      // minted by a different widget action or on a different site.
+      const solved = { pass: ["sitesense-login", "localhost"], "other-action": ["contact", "localhost"], "other-host": ["sitesense-login", "attacker.example"] }[p.response];
       res.writeHead(200, { "content-type": "application/json" });
-      res.end(JSON.stringify(ok ? { success: true, hostname: "localhost", challenge_ts: new Date().toISOString(), "error-codes": [] } : { success: false, "error-codes": ["invalid-input-response"] }));
+      res.end(JSON.stringify(solved ? { success: true, action: solved[0], hostname: solved[1], challenge_ts: new Date().toISOString(), "error-codes": [] } : { success: false, "error-codes": ["invalid-input-response"] }));
     });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", () => r()));

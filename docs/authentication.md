@@ -42,13 +42,13 @@ Use a separate Google client from the one for Search Console (`SITESENSE_GOOGLE_
 Redirect URIs, with `SITESENSE_PUBLIC_URL` as the start (for example `https://sitesense.example.com`):
 
 - Google ([Google Cloud console](https://console.cloud.google.com/apis/credentials), OAuth client of type "Web application"): `<SITESENSE_PUBLIC_URL>/api/auth/callback/google`
-- GitHub ([Developer settings → OAuth Apps](https://github.com/settings/developers)): Authorization callback URL `<SITESENSE_PUBLIC_URL>/api/auth/callback/github`. GitHub Apps also work if they can read email addresses.
+- GitHub ([Developer settings → OAuth Apps](https://github.com/settings/developers)): Authorization callback URL `<SITESENSE_PUBLIC_URL>/api/auth/callback/github`. A GitHub App (client ID starting `Iv`) also works: set the same callback URL, and under Permissions → Account permissions give it **Email addresses: Read-only**. GitHub Apps ignore OAuth scopes, so without that permission SiteSense cannot see a verified email and refuses the sign-in.
 
 ## Turnstile
 
-Create a widget in the Cloudflare dashboard (Turnstile → Add widget) for the host name of `SITESENSE_PUBLIC_URL`, then set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. SiteSense checks the token with Cloudflare's siteverify on the server, with the client address, and refuses tokens issued for other host names. If siteverify cannot be reached, password sign-in fails (it fails closed); passkeys, Google and GitHub keep working. The page's Content Security Policy allows `https://challenges.cloudflare.com` only on `/login` and `/forgot-password`, and only when Turnstile is configured.
+Create a widget in the Cloudflare dashboard (Turnstile → Add widget) for the host name of `SITESENSE_PUBLIC_URL`, then set `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`. SiteSense checks the token with Cloudflare's siteverify on the server, with the client address, and refuses tokens issued for other host names or for another widget action (the sign-in widget sends the action `sitesense-login`). If siteverify cannot be reached, password sign-in fails (it fails closed); passkeys, Google and GitHub keep working. The page's Content Security Policy allows `https://challenges.cloudflare.com` only on `/login` and `/forgot-password`, and only when Turnstile is configured.
 
-For testing, Cloudflare publishes keys that always pass (`1x00000000000000000000AA` / `1x0000000000000000000000000000000AA`) or always fail (`2x00000000000000000000AB` / `2x0000000000000000000000000000000AA`). With those, the host-name check is skipped.
+For testing, Cloudflare publishes keys that always pass (`1x00000000000000000000AA` / `1x0000000000000000000000000000000AA`) or always fail (`2x00000000000000000000AB` / `2x0000000000000000000000000000000AA`). With those, the host-name and action checks are skipped.
 
 ## Email
 

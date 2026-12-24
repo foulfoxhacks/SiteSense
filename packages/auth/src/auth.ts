@@ -21,7 +21,7 @@ import { hashPassword, verifyPassword } from "@sitesense/core";
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import { and, eq } from "drizzle-orm";
-import { isTurnstileTestSecret, type AuthConfig } from "./config";
+import { isTurnstileTestSecret, TURNSTILE_ACTION, type AuthConfig } from "./config";
 import { resetPasswordMail, verifyEmailMail, type AuthMailer } from "./mailer";
 import { CLIENT_IP_HEADER } from "./client-ip";
 
@@ -66,8 +66,10 @@ export function createAuth(o: CreateAuthOptions) {
       secretKey: config.turnstile.secretKey,
       endpoints: CAPTCHA_ENDPOINTS,
       siteVerifyURLOverride: config.turnstile.verifyUrl,
-      // Cloudflare's test keys report example.com as the host name, so the check applies to real keys only.
+      // Cloudflare's test keys report example.com as the host name and no action, so these two checks
+      // apply to real keys only.
       allowedHostnames: isTurnstileTestSecret(config.turnstile.secretKey) ? undefined : [config.rpID],
+      expectedAction: isTurnstileTestSecret(config.turnstile.secretKey) ? undefined : TURNSTILE_ACTION,
     }) as unknown as BetterAuthPlugin);
   }
   plugins.push(...(o.plugins ?? []));

@@ -7,7 +7,8 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
-import { authConfigFromEnv, createAuth, deriveAuthSecret, type Auth, type AuthConfig, type AuthMailer } from "@sitesense/auth";
+import { readFileSync } from "node:fs";
+import { authConfigFromEnv, createAuth, deriveAuthSecret, TURNSTILE_ACTION, type Auth, type AuthConfig, type AuthMailer } from "@sitesense/auth";
 import { hashPassword } from "@sitesense/core";
 import * as repo from "@sitesense/database";
 import { freshDb, seedWorkspace } from "./helpers";
@@ -435,6 +436,19 @@ describe("Turnstile", () => {
     expect((await c.post("/sign-in/email", { email: s.user.email, password: PASSWORD }, { "x-captcha-response": "pass" })).status).toBe(200);
     expect(await c.whoami()).toBe(s.user.id);
     expect(turnstile.requests.at(-1)).toEqual({ secret: "secret-for-tests", response: "pass", remoteip: "203.0.113.50" });
+  });
+
+  it("refuses a valid token from a different widget action or a different site", async () => {
+    const s = await seedWorkspace(h, uniq("cap-scope"));
+    const c = client("203.0.113.53", withCaptcha);
+    expect((await c.post("/sign-in/email", { email: s.user.email, password: PASSWORD }, { "x-captcha-response": "other-action" })).status).toBe(403);
+    expect((await c.post("/sign-in/email", { email: s.user.email, password: PASSWORD }, { "x-captcha-response": "other-host" })).status).toBe(403);
+    expect(await c.whoami()).toBeNull();
+  });
+
+  it("uses the same action in the widget as the server expects", () => {
+    const widget = readFileSync(new URL("../apps/web/components/turnstile.tsx", import.meta.url), "utf8");
+    expect(widget).toContain(`action: "${TURNSTILE_ACTION}"`);
   });
 
   it("protects password reset requests too, but not passkey or provider sign-in", async () => {

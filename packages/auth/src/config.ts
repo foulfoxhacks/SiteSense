@@ -71,6 +71,12 @@ export function authConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AuthCon
   };
 }
 
+/**
+ * The Turnstile action the sign-in widget sends (apps/web/components/turnstile.tsx); siteverify must report
+ * it back. One widget serves the sign-in and password-reset pages.
+ */
+export const TURNSTILE_ACTION = "sitesense-login";
+
 /** Cloudflare's published Turnstile test secrets (always pass, always fail, token already spent). */
 export function isTurnstileTestSecret(secret: string): boolean {
   return /^[123]x0{31}AA$/.test(secret);
