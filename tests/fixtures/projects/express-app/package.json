@@ -1,0 +1,6 @@
+{
+  "name": "fixture-express",
+  "private": true,
+  "scripts": { "start": "node src/server.js" },
+  "dependencies": { "express": "5.1.0", "ejs": "3.1.10" }
+}

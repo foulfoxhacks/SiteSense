@@ -1,0 +1,3 @@
+# Old URLs
+/old /about 301
+/blog/* /news/:splat 301

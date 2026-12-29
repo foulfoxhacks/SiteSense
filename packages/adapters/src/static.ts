@@ -5,11 +5,26 @@
  * root. All file access goes through ConfinedFs.
  */
 import { AdapterError, byPath, sitemapXml, type Detection, type Edit, type Plan, type Refusal, type SiteAdapter } from "./contract";
+import { splitByCapability, supported, supportsOf, unsupported, type CapabilityMatrix } from "./capabilities";
 import { ConfinedFs } from "./fs-safe";
 import { addJsonLd, htmlPageState, replaceLink, setCanonical, setImageAlt, setMetaDescription, setRobotsMeta, setTitle, type EditResult } from "./html-edit";
 import type { PatchKind, PatchOp } from "./ops";
 
-export const STATIC_SUPPORTS: readonly PatchKind[] = ["set-title", "set-meta-description", "set-canonical", "set-robots-meta", "add-json-ld", "set-image-alt", "replace-link", "set-robots-txt", "set-sitemap"];
+const NO_HOST_CONFIG = "A plain folder of HTML files has no server configuration; redirects and headers are set on the host (use the Cloudflare adapter for _redirects and _headers files).";
+export const STATIC_CAPABILITIES: CapabilityMatrix = {
+  "set-title": supported("The <title> element in the page's <head> (added when missing; extra titles removed)."),
+  "set-meta-description": supported("The description meta tag in <head>."),
+  "set-canonical": supported("The canonical link in <head> (extra canonicals removed)."),
+  "set-robots-meta": supported("The robots meta tag in <head>."),
+  "add-json-ld": supported("A JSON-LD script element appended to <head>."),
+  "set-image-alt": supported("The alt attribute of every <img> with the given src."),
+  "replace-link": supported("The href of every <a> pointing to the old URL."),
+  "set-robots-txt": supported("robots.txt at the folder root."),
+  "set-sitemap": supported("sitemap.xml at the folder root."),
+  "set-redirect": unsupported(NO_HOST_CONFIG),
+  "set-header": unsupported(NO_HOST_CONFIG),
+};
+export const STATIC_SUPPORTS: readonly PatchKind[] = supportsOf(STATIC_CAPABILITIES);
 
 export interface StaticConfig {
   root: string;
@@ -36,15 +51,15 @@ export function staticCandidates(path: string): string[] {
 }
 
 /** Applies one page op to HTML. */
-export function editHtml(html: string, op: PatchOp, pageUrl: string): EditResult {
+export function editHtml(html: string, op: PatchOp, pageUrl: string, isDocument = true): EditResult {
   switch (op.kind) {
     case "set-title": return setTitle(html, op.value);
     case "set-meta-description": return setMetaDescription(html, op.value);
     case "set-canonical": return setCanonical(html, op.href);
     case "set-robots-meta": return setRobotsMeta(html, op.value);
     case "add-json-ld": return addJsonLd(html, op.data);
-    case "set-image-alt": return setImageAlt(html, op.src, op.alt);
-    case "replace-link": return replaceLink(html, op.from, op.to, pageUrl);
+    case "set-image-alt": return setImageAlt(html, op.src, op.alt, isDocument);
+    case "replace-link": return replaceLink(html, op.from, op.to, pageUrl, isDocument);
     default: throw new AdapterError(`${op.kind} is not a page change.`, "refused");
   }
 }
@@ -85,9 +100,9 @@ export class StaticHtmlAdapter implements SiteAdapter {
     return htmlPageState((await this.fs.read(file))!, path, new URL(path, this.origin).toString(), file);
   }
 
-  async plan(ops: PatchOp[]): Promise<Plan> {
+  async plan(all: PatchOp[]): Promise<Plan> {
+    const { allowed: ops, refused } = splitByCapability(all, STATIC_CAPABILITIES);
     const edits: Edit[] = [];
-    const refused: Refusal[] = [];
     const notes: string[] = [];
     // Page changes, grouped per file so one file gets one edit.
     const files = new Map<string, { before: string; after: string }>();
@@ -118,7 +133,7 @@ export class StaticHtmlAdapter implements SiteAdapter {
       if (edits.some((e) => e.target === fileTarget(file))) { refused.push({ op, reason: `${file} is already changed by another operation in this plan.` }); continue; }
       edits.push({ target: fileTarget(file), label: file, before, after });
     }
-    return { adapter: this.kind, ops, edits, refused, notes };
+    return { adapter: this.kind, ops: all, edits, refused, notes };
   }
 
   read(target: string) { return this.fs.read(targetFile(target)); }
