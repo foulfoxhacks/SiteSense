@@ -71,6 +71,13 @@ export interface SiteAdapter {
   plan(ops: PatchOp[]): Promise<Plan>;
   read(target: string): Promise<string | null>;
   write(target: string, value: string | null): Promise<void>;
+  /**
+   * Optional (Phase E3). false when writing the snapshot content back does not undo a change on the
+   * live site (for example a target that is deployed by a build SiteSense does not run). Remediation
+   * then never rolls back automatically: a failed verification marks the change failed, with its
+   * evidence, for a person to undo. Omitted means true: every built-in adapter can roll back.
+   */
+  readonly canRollback?: boolean;
 }
 
 export class AdapterError extends Error {

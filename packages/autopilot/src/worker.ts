@@ -60,7 +60,7 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
   [repo.REMEDIATION_APPLY_JOB]: (db, job, ctx) => {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read site credentials");
-    return applyRemediationJob(db, job, { secretKey, signal: ctx.signal });
+    return applyRemediationJob(db, job, { secretKey, signal: ctx.signal, fenced: ctx.fenced });
   },
   [REMEDIATION_PREVIEW_JOB]: (db, job, ctx) => previewRemediationJob(db, job, { signal: ctx.signal, workerId: ctx.workerId, fenced: ctx.fenced }),
   [repo.REMEDIATION_ROLLBACK_JOB]: (db, job) => {
