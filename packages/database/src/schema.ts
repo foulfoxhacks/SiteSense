@@ -428,6 +428,48 @@ export const remediationApprovals = pgTable("remediation_approvals", {
   createdAt: createdAt(),
 }, (t) => [index("remediation_approvals_r").on(t.remediationId)]);
 
+/**
+ * Digital Twin previews (Phase E3): durable state of one served or source-level preview of a
+ * remediation, so a preview survives the worker that built it. A worker holds a preview under a
+ * lease (`holder`, `leaseUntil`) and a fencing token (`generation`): every write by a holder is
+ * conditional on both, so a worker that lost its lease cannot change the row. When the holder dies,
+ * another worker adopts the preview (generation + 1): it re-serves the twin folder when it can reach
+ * it on the same host, or re-creates the copy from the project and checks it is byte-identical
+ * (`contentHash`). Expired previews are closed and their folders deleted; folders that no active row
+ * names are swept. Runtime state: not backed up (the summary lives on remediations.preview).
+ * Status: queued → building → ready → expired | closed, or failed / unsupported.
+ */
+export const previews = pgTable("previews", {
+  id: id(),
+  workspaceId: ws(),
+  remediationId: uuid("remediation_id").notNull().references(() => remediations.id, { onDelete: "cascade" }),
+  status: text("status", { enum: ["queued", "building", "ready", "failed", "expired", "closed", "unsupported"] }).notNull().default("queued"),
+  /** served: a static copy on 127.0.0.1; source: the adapter's reading of the copy (not served). */
+  kind: text("kind", { enum: ["served", "source"] }),
+  /** Plan fingerprint the preview was made for. */
+  fingerprint: text("fingerprint").notNull(),
+  holder: text("holder"),
+  /** Hostname of the holder: a twin folder can only be re-served on the host that has it. */
+  host: text("host"),
+  leaseUntil: timestamp("lease_until", { withTimezone: true }),
+  /** Fencing token, incremented on every adoption. */
+  generation: integer("generation").notNull().default(0),
+  /** How often another worker took the preview over. */
+  adoptions: integer("adoptions").notNull().default(0),
+  dir: text("dir"),
+  url: text("url"),
+  port: integer("port"),
+  /** Hash of every file of the twin after the plan was applied to it. */
+  contentHash: text("content_hash"),
+  expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+  result: jsonb("result").$type<Record<string, unknown>>(),
+  error: text("error"),
+  requestedBy: uuid("requested_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  closedAt: timestamp("closed_at", { withTimezone: true }),
+}, (t) => [index("previews_remediation").on(t.remediationId, t.createdAt), index("previews_status_lease").on(t.status, t.leaseUntil)]);
+
 // ---- Crawling ------------------------------------------------------------------
 export const crawls = pgTable("crawls", {
   id: id(),
