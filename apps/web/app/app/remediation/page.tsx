@@ -1,6 +1,6 @@
 import Link from "next/link";
 import * as repo from "@sitesense/database";
-import { allowedRoots, getAdapterFactory, listAdapterFactories, NEXT_SUPPORTS, STATIC_SUPPORTS, suggestFor, WORDPRESS_SUPPORTS, type PatchKind } from "@sitesense/adapters";
+import { allowedRoots, factorySupports, getAdapterFactory, listAdapterFactories, suggestFor, type PatchKind } from "@sitesense/adapters";
 import { requireSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { REMEDIATION_STATUS_TEXT } from "@/lib/remediation-status";
@@ -10,7 +10,6 @@ import { Empty, PageHeader, Panel, SeverityBadge } from "@/components/ui";
 export const metadata = { title: "Remediation" };
 export const dynamic = "force-dynamic";
 
-const SUPPORTS: Record<string, readonly PatchKind[]> = { static: STATIC_SUPPORTS, nextjs: NEXT_SUPPORTS, wordpress: WORDPRESS_SUPPORTS };
 const fmt = (d: Date) => `${d.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 const MAX_SUGGESTIONS = 12;
 
@@ -23,7 +22,7 @@ export default async function RemediationPage() {
   const connBySite = new Map(conns.map((c) => [c.websiteId, c]));
   const admin = s.can("integration.manage");
   const budget = budgets.find((b) => b.kind === "remediations");
-  const proposeSites = conns.filter((c) => c.status === "active" && siteLabel.has(c.websiteId)).map((c) => ({ id: c.websiteId, label: siteLabel.get(c.websiteId)!, supports: [...(SUPPORTS[c.kind] ?? STATIC_SUPPORTS)] }));
+  const proposeSites = conns.filter((c) => c.status === "active" && siteLabel.has(c.websiteId)).map((c) => ({ id: c.websiteId, label: siteLabel.get(c.websiteId)!, supports: factorySupports(c.kind) }));
 
   // Suggestions from the latest finished crawl of each connected site.
   const suggestions: Array<{ key: string; websiteId: string; site: string; severity: string; finding: string; title: string; kind: PatchKind; summary: string; values: Record<string, string>; fingerprint: string }> = [];
@@ -63,7 +62,7 @@ export default async function RemediationPage() {
 
   return (
     <>
-      <PageHeader title="Remediation" description="Typed changes to your websites. Each change is planned as an exact diff, applied only after approval, verified, and rolled back automatically if the result differs from the plan." />
+      <PageHeader title="Remediation" description={<>Typed changes to your websites. Each change is planned as an exact diff, applied only after approval, verified, and rolled back automatically if the result differs from the plan. See <Link className="underline" href="/app/remediation/adapters">what each adapter can change</Link>.</>} />
       {budget && budget.limit === 0 && (
         <p role="note" className="mb-4 rounded border border-line-strong bg-raised p-3 text-[13px]">The remediations budget is 0, so approved changes are refused without writing anything. An owner or admin can set a daily limit on <Link className="underline" href="/app/automation/policies">Policies &amp; budgets</Link>.</p>
       )}

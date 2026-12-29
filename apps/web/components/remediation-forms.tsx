@@ -1,6 +1,6 @@
 "use client";
 import { startTransition, useActionState, useState } from "react";
-import { PATCH_LABELS, type PatchKind } from "@sitesense/adapters/ops";
+import { HEADER_NAMES, PATCH_LABELS, REDIRECT_STATUSES, type PatchKind } from "@sitesense/adapters/ops";
 import type { FormState } from "@/app/app/actions";
 import {
   approveRemediationAction, cancelRemediationAction, previewRemediationAction, proposeRemediationAction, rejectRemediationAction, removeSiteConnectionAction, rollbackRemediationAction, saveSiteConnectionAction,
@@ -81,6 +81,8 @@ const FIELDS: Record<PatchKind, Array<{ name: string; label: string; type?: "tex
   "replace-link": [{ name: "path", label: "Page path" }, { name: "from", label: "Link to replace (as in the page)" }, { name: "to", label: "New link" }],
   "set-robots-txt": [{ name: "content", label: "robots.txt", type: "textarea" }],
   "set-sitemap": [{ name: "urls", label: "Page URLs, one per line", type: "textarea" }],
+  "set-redirect": [{ name: "from", label: "Old path", help: "For example: /old-page" }, { name: "to", label: "Redirect to (path or URL)", help: "For example: /new-page or https://example.com/page" }, { name: "status", label: "Status code", help: `One of ${REDIRECT_STATUSES.join(", ")}; 301 and 308 are permanent.` }],
+  "set-header": [{ name: "source", label: "Path", help: "One path, or every path under a folder: /blog/*" }, { name: "name", label: "Header", help: `One of: ${HEADER_NAMES.join(", ")}.` }, { name: "value", label: "Value" }],
 };
 
 export interface ProposeSite { id: string; label: string; supports: PatchKind[] }

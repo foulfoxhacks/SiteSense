@@ -28,6 +28,8 @@ function opFrom(fd: FormData): Record<string, unknown> {
     case "replace-link": return { kind, path, from: str(fd, "from").trim(), to: str(fd, "to").trim() };
     case "set-robots-txt": return { kind, content: str(fd, "content").replace(/\r\n/g, "\n") };
     case "set-sitemap": return { kind, urls: str(fd, "urls").split(/\s+/).filter(Boolean) };
+    case "set-redirect": return { kind, from: str(fd, "from").trim(), to: str(fd, "to").trim(), status: Number(str(fd, "status").trim() || 301) };
+    case "set-header": return { kind, source: str(fd, "source").trim(), name: str(fd, "name").trim(), value: str(fd, "value").trim() };
     case "add-json-ld": {
       try { return { kind, path, data: JSON.parse(str(fd, "data")) }; } catch { throw new Error("Structured data must be valid JSON."); }
     }
