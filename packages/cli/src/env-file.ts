@@ -4,6 +4,7 @@
  * and contain `&`, `#`, `=` or spaces (a Neon URL with `?sslmode=require&channel_binding=require` works
  * unquoted), and lines may start with `export `. Variables already set in the environment win.
  */
+import * as nodeFs from "node:fs";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
@@ -40,4 +41,26 @@ export function loadEnvFileInto(file: { path: string; explicit: boolean }, env: 
     }
   }
   return set;
+}
+
+type EnvFileFs = Pick<typeof nodeFs, "existsSync" | "appendFileSync" | "writeFileSync" | "chmodSync">;
+
+/**
+ * Env files hold SITESENSE_SECRET_KEY and other secrets: owner read/write only (0600). A new file is
+ * created with that mode; an existing one is set to it before anything is added. (On Windows only the
+ * read-only bit exists, so the mode has no effect there.)
+ */
+export function appendToEnvFile(path: string, text: string, fs: EnvFileFs = nodeFs): void {
+  if (fs.existsSync(path)) {
+    fs.chmodSync(path, 0o600);
+    fs.appendFileSync(path, `\n${text}`);
+  } else {
+    fs.writeFileSync(path, text, { mode: 0o600 });
+  }
+}
+
+/** Replaces an env file's content, keeping it owner-only (0600) even when it already existed. */
+export function writeEnvFile(path: string, text: string, fs: EnvFileFs = nodeFs): void {
+  if (fs.existsSync(path)) fs.chmodSync(path, 0o600);
+  fs.writeFileSync(path, text, { mode: 0o600 });
 }

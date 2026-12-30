@@ -216,3 +216,19 @@ re-run on their own when that happened and passed (users-cli alone takes ~76 s).
 - **Verification:** unit/integration (real child processes and HTTP probes; fake children for the
   SIGTERM-ignoring case). Not verified: the index.ts process exit and `sitesense start` exit-code
   propagation under real systemd (no Linux host here).
+
+## M6. `init` appended the secret key to `.env` with the default mode
+
+- **Finding (confirmed):** `appendFileSync(".env", …)` created `.env` with the process umask (usually
+  0644: world-readable) and left an existing file's mode alone. `secrets rotate --write-env` passed
+  `mode: 0o600`, which only applies when the file is created.
+- **Fix:** `packages/cli/src/env-file.ts` `appendToEnvFile` (creates with 0600; chmods an existing file
+  to 0600 before appending) and `writeEnvFile` (chmod 0600, then write). `init` (secret key and
+  `SITESENSE_EMBEDDED_DB`) and `secrets rotate --write-env` use them; `bin.ts` no longer imports
+  `appendFileSync`. On Windows only the read-only bit exists, so the mode has no effect there.
+- **Tests:** `tests/env-config.test.ts` › "env files with secrets are owner-only (audit M6)": an
+  injected fs records `write … { mode: 0o600 }` / `chmod 0o600` before `append`; a POSIX-only test
+  checks real file modes (skipped on this Windows machine, runs in CI on Linux); a source check that
+  `bin.ts` writes env files only through the helpers.
+- **Mutation:** helper without chmod/mode + original `bin.ts` → 2 tests fail; restored → pass.
+- **Verification:** unit (fs calls). Real-mode check not run here (Windows); CI runs it on Linux.

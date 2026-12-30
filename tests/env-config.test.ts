@@ -3,11 +3,11 @@
  * CLI's env files parsed like dotenv (quotes, `export `, `&` in Neon URLs).
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseConfigError, defaultDatabaseUrl } from "@sitesense/database";
-import { envFilePath, loadEnvFileInto, parseEnvText } from "../packages/cli/src/env-file";
+import { appendToEnvFile, envFilePath, loadEnvFileInto, parseEnvText, writeEnvFile } from "../packages/cli/src/env-file";
 import { removeDir } from "./fixtures/projects";
 
 let dir: string;
@@ -58,5 +58,48 @@ describe("CLI env files", () => {
     expect(env).toEqual({ DATABASE_URL: NEON, SITESENSE_SECRET_KEY: "already-set" });
     expect(() => loadEnvFileInto({ path: join(dir, "missing.env"), explicit: true }, {})).toThrow(/does not exist/);
     expect(loadEnvFileInto({ path: join(dir, "missing.env"), explicit: false }, {})).toEqual([]);
+  });
+});
+
+describe("env files with secrets are owner-only (audit M6)", () => {
+  function fakeFs(exists: boolean) {
+    const calls: Array<[string, ...unknown[]]> = [];
+    const fs = {
+      existsSync: () => exists,
+      chmodSync: (...a: unknown[]) => { calls.push(["chmod", ...a]); },
+      appendFileSync: (...a: unknown[]) => { calls.push(["append", ...a]); },
+      writeFileSync: (...a: unknown[]) => { calls.push(["write", ...a]); },
+    };
+    return { fs: fs as unknown as Parameters<typeof appendToEnvFile>[2], calls };
+  }
+
+  it("creates a new env file with mode 0600, and sets an existing one to 0600 before appending", () => {
+    const fresh = fakeFs(false);
+    appendToEnvFile("/x/.env", "SITESENSE_SECRET_KEY=k\n", fresh.fs);
+    expect(fresh.calls).toEqual([["write", "/x/.env", "SITESENSE_SECRET_KEY=k\n", { mode: 0o600 }]]);
+    const existing = fakeFs(true);
+    appendToEnvFile("/x/.env", "SITESENSE_SECRET_KEY=k\n", existing.fs);
+    expect(existing.calls).toEqual([["chmod", "/x/.env", 0o600], ["append", "/x/.env", "\nSITESENSE_SECRET_KEY=k\n"]]);
+    const rewrite = fakeFs(true);
+    writeEnvFile("/x/.env", "A=1\n", rewrite.fs);
+    expect(rewrite.calls[0]).toEqual(["chmod", "/x/.env", 0o600]);
+  });
+
+  it.runIf(process.platform !== "win32")("leaves a real env file at mode 0600 (POSIX)", () => {
+    const f = join(dir, "perm.env");
+    writeFileSync(f, "A=1\n", { mode: 0o644 });
+    appendToEnvFile(f, "SITESENSE_SECRET_KEY=k\n");
+    expect(statSync(f).mode & 0o777).toBe(0o600);
+    expect(readFileSync(f, "utf8")).toBe("A=1\n\nSITESENSE_SECRET_KEY=k\n");
+    const g = join(dir, "new.env");
+    appendToEnvFile(g, "SITESENSE_SECRET_KEY=k\n");
+    expect(statSync(g).mode & 0o777).toBe(0o600);
+  });
+
+  it("init and secrets rotate write env files only through these helpers", () => {
+    const src = readFileSync(new URL("../packages/cli/src/bin.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/appendFileSync\(/);
+    expect(src).toMatch(/appendToEnvFile\(envFile, `SITESENSE_SECRET_KEY=/);
+    expect(src).toMatch(/writeEnvFile\(f, /);
   });
 });

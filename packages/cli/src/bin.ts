@@ -2,7 +2,7 @@
 /**
  * sitesense CLI. Every command here is implemented; run `sitesense help <command>`.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline/promises";
@@ -13,7 +13,7 @@ import * as repo from "@sitesense/database";
 import { authConfigFromEnv, deriveAuthSecret } from "@sitesense/auth";
 import { approve, propose, runOnce, scoreFinding, TERMINAL } from "@sitesense/autopilot";
 import { toCsv } from "./csv";
-import { envFilePath, loadEnvFileInto } from "./env-file";
+import { appendToEnvFile, envFilePath, loadEnvFileInto, writeEnvFile } from "./env-file";
 import { startStdioServer } from "@sitesense/mcp";
 import { ensurePluginsLoaded, generateSigningKey, hashPluginFiles, isolationSupport, loadPlugins, loadPolicy, readManifest, SIGNATURE_FILE, signPlugin, treeHash, unloadPlugins, verifyPlugin } from "@sitesense/plugins";
 
@@ -92,14 +92,14 @@ async function cmdInit(flags: Flags) {
   mkdirSync(dataDir, { recursive: true });
   if (!process.env.SITESENSE_SECRET_KEY) {
     const key = randomToken(32);
-    appendFileSync(envFile, `${existsSync(envFile) ? "\n" : ""}SITESENSE_SECRET_KEY=${key}\n`);
+    appendToEnvFile(envFile, `SITESENSE_SECRET_KEY=${key}\n`);
     process.env.SITESENSE_SECRET_KEY = key;
     out(`Generated SITESENSE_SECRET_KEY in ${envFile} (back it up: encrypted credentials cannot be recovered without it).`);
   }
   if (!process.env.DATABASE_URL?.trim() && process.env.SITESENSE_EMBEDDED_DB !== "1") {
     // Record the choice of the embedded database, so `sitesense start` (production mode) accepts a
     // missing DATABASE_URL on this install and nowhere else.
-    appendFileSync(envFile, `${existsSync(envFile) ? "\n" : ""}SITESENSE_EMBEDDED_DB=1\n`);
+    appendToEnvFile(envFile, `SITESENSE_EMBEDDED_DB=1\n`);
     process.env.SITESENSE_EMBEDDED_DB = "1";
     out(`No DATABASE_URL: using the embedded database in ${resolve(process.env.SITESENSE_DATA_DIR ?? ".sitesense-data", "db")} (SITESENSE_EMBEDDED_DB=1 written to ${envFile}).`);
   }
@@ -468,7 +468,7 @@ async function cmdSecrets(args: string[], flags: Flags) {
       const i = lines.findIndex((l) => /^\s*SITESENSE_SECRET_KEY\s*=/.test(l));
       if (i >= 0) lines[i] = `SITESENSE_SECRET_KEY=${newKey}`; else lines.push(`SITESENSE_SECRET_KEY=${newKey}`);
       if (pinAuthSecret) lines.push(`BETTER_AUTH_SECRET=${pinAuthSecret}`);
-      writeFileSync(f, lines.join("\n").replace(/\n*$/, "\n"), { mode: 0o600 });
+      writeEnvFile(f, lines.join("\n").replace(/\n*$/, "\n"));
       out(`Updated SITESENSE_SECRET_KEY in ${f}.${pinAuthSecret ? " Added BETTER_AUTH_SECRET (the sign-in secret so far), so sessions and two-factor keep working." : ""}`);
     } else {
       out("Now set SITESENSE_SECRET_KEY to the new key wherever SiteSense reads it (.env, systemd, compose), then start SiteSense.");
