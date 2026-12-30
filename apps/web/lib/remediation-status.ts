@@ -10,4 +10,5 @@ export const REMEDIATION_ACTION_TEXT: Record<string, string> = {
   "remediation.apply-start": "started applying", "remediation.written": "wrote the change", "remediation.verifying": "started verifying", "remediation.applied": "verified: applied",
   "remediation.rolled-back": "rolled back", "remediation.rollback-request": "asked for a rollback", "remediation.rollback-refused": "refused the rollback", "remediation.rollback-failed": "rollback failed",
   "remediation.failed": "failed", "remediation.cancelled": "cancelled while applying", "remediation.refused": "refused: no valid approval for this plan", "remediation.abandoned": "interrupted", "remediation.preview-request": "asked for a preview on a copy",
+  "remediation.rollback-unsupported": "found new problems; this connection cannot roll back, so the change stays on the site", "remediation.preview-adopted": "took over the preview after its worker stopped",
 };
