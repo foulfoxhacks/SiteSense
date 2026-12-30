@@ -24,7 +24,7 @@ All limits are counted in the database, so they hold however many web processes 
 - Agents can never change policy rules, autonomy or roles.
 - Rule evaluation: the most specific matching rule wins. At equal specificity, deny beats require-approval, which beats allow. Risk above the workspace cap requires approval, and critical risk always does.
 - Budgets (pages crawled, API calls and so on) are taken atomically before work starts. A spent budget stops the action.
-- The current operations only read websites and write SiteSense's own records. No operation changes a website.
+- Crawls, audits and the other analysis operations only read websites and write SiteSense's own records. Two features change things outside SiteSense: **remediation** applies edits to a connected website (with a snapshot, verification and rollback; see [remediation.md](remediation.md)) and **Publish** posts to connected accounts. Both need a person's approval by default (owners and admins; API keys and agents can never approve). An owner or admin can add a policy rule that lets remediations apply without review, and the daily `remediations` budget is 0 until an admin raises it.
 
 ## MCP and plugins
 
