@@ -1,5 +1,7 @@
-import { describe, expect, it } from "vitest";
-import { assertPublicUrl, decryptSecret, encryptSecret, hashPassword, isPrivateAddress, normalizeUrl, redact, safeFetch, sameSite, UnsafeUrlError, verifyPassword } from "../src";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { assertPublicUrl, decryptSecret, encryptSecret, hashPassword, isPrivateAddress, normalizeUrl, pinnedLookup, redact, safeFetch, sameSite, UnsafeUrlError, verifyPassword } from "../src";
 
 describe("normalizeUrl", () => {
   it("canonicalizes case, ports, fragments, tracking params and query order", () => {
@@ -69,6 +71,57 @@ describe("SSRF guard: IPv6 encodings and ports (audit H1)", () => {
       await expect(assertPublicUrl(bad, { resolve }), bad).rejects.toThrow(/Port/);
     }
     await expect(assertPublicUrl("http://127.0.0.1:6379/", { allowPrivateNetwork: true })).resolves.toBeUndefined();
+  });
+});
+
+describe("safeFetch connects only to the checked address (audit H2: DNS rebinding)", () => {
+  let server: Server;
+  let port = 0;
+  const seen: Array<{ path: string; host: string | undefined }> = [];
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      seen.push({ path: req.url ?? "", host: req.headers.host });
+      if (req.url === "/hop") { res.writeHead(302, { location: `http://second.invalid:${port}/final` }); return res.end(); }
+      res.end(`ok ${req.url}`);
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    port = (server.address() as AddressInfo).port;
+  });
+  afterAll(() => new Promise<void>((r) => server.close(() => r())));
+
+  it("pinnedLookup answers with the checked addresses only, in both callback shapes", async () => {
+    const lookup = pinnedLookup(["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"]);
+    const all = await new Promise((r) => lookup("rebind.example", { all: true }, (_e, a) => r(a)));
+    expect(all).toEqual([{ address: "93.184.216.34", family: 4 }, { address: "2606:2800:220:1:248:1893:25c8:1946", family: 6 }]);
+    const one = await new Promise((r) => lookup("rebind.example", { family: 6 }, (_e, a, f) => r([a, f])));
+    expect(one).toEqual(["2606:2800:220:1:248:1893:25c8:1946", 6]);
+    const none = await new Promise((r) => pinnedLookup(["93.184.216.34"])("x", { family: 6 }, (e) => r(e?.code)));
+    expect(none).toBe("ENOTFOUND");
+  });
+
+  it("resolves once per hop and connects to that answer, not to a later (rebound) one", async () => {
+    // A rebinding resolver: the first answer for each name is the one that was checked; every later
+    // answer points somewhere else (10.255.255.1, a private address nothing listens on). The names
+    // end in .invalid, so the system resolver cannot answer for them either: the request can only
+    // reach the server through the checked address.
+    const calls: string[] = [];
+    const resolve = async (host: string) => {
+      calls.push(host);
+      return calls.filter((h) => h === host).length === 1 ? ["127.0.0.1"] : ["10.255.255.1"];
+    };
+    const r = await safeFetch(`http://first.invalid:${port}/hop`, { resolve, allowPrivateNetwork: true, timeoutMs: 5000 });
+    expect(await r.response.text()).toBe("ok /final");
+    expect(r.hops).toEqual([{ url: `http://first.invalid:${port}/hop`, status: 302, location: `http://second.invalid:${port}/final` }]);
+    expect(calls).toEqual(["first.invalid", "second.invalid"]);
+    // The Host header is the URL's name, not the pinned address.
+    expect(seen.slice(-2)).toEqual([{ path: "/hop", host: `first.invalid:${port}` }, { path: "/final", host: `second.invalid:${port}` }]);
+  });
+
+  it("refuses when the checked answer is private even if a later one would be public", async () => {
+    let n = 0;
+    const resolve = async () => (n++ === 0 ? ["127.0.0.1"] : ["93.184.216.34"]);
+    await expect(safeFetch(`http://flip.example/`, { resolve })).rejects.toThrow(/non-public/);
+    expect(n).toBe(1);
   });
 });
 

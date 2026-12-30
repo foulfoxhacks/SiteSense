@@ -9,6 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "undici": "7.30.5",
     "zod": "^4.6.7"
   }
 }

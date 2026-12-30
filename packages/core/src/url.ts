@@ -5,6 +5,7 @@
  */
 import { lookup } from "node:dns/promises";
 import { BlockList, isIP } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
 
 const TRACKING_PARAMS = new Set([
   "utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content",
@@ -186,11 +187,16 @@ export interface UrlSafetyOptions {
 const defaultResolve = async (host: string) => (await lookup(host, { all: true, verbatim: true })).map((r) => r.address);
 
 /**
- * Throws UnsafeUrlError unless the URL is http(s) on a standard-looking port and
- * every address its host resolves to is public. DNS is checked at request time
- * (callers must re-check on each redirect hop).
+ * Throws UnsafeUrlError unless the URL is http(s) on an allowed port and every address its host
+ * resolves to is public. Use safeFetch to make the request: it connects only to the addresses checked
+ * here, so DNS cannot answer differently between the check and the connection (DNS rebinding).
  */
 export async function assertPublicUrl(url: string, opts: UrlSafetyOptions = {}): Promise<void> {
+  await checkedAddresses(url, opts);
+}
+
+/** assertPublicUrl, returning the addresses that were checked (the ones a request may connect to). */
+async function checkedAddresses(url: string, opts: UrlSafetyOptions): Promise<string[]> {
   let u: URL;
   try {
     u = new URL(url);
@@ -199,9 +205,9 @@ export async function assertPublicUrl(url: string, opts: UrlSafetyOptions = {}):
   }
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new UnsafeUrlError(`Scheme ${u.protocol} not allowed`, url);
   if (u.username || u.password) throw new UnsafeUrlError("Credentials in URL are not allowed", url);
-  if (opts.allowPrivateNetwork) return;
-  await resolvePublicHost(u.hostname, opts, url);
-  if (!isAllowedPort(u)) throw new UnsafeUrlError(`Port ${u.port} not allowed`, url);
+  const addresses = await resolvePublicHost(u.hostname, opts, url);
+  if (!opts.allowPrivateNetwork && !isAllowedPort(u)) throw new UnsafeUrlError(`Port ${u.port} not allowed`, url);
+  return addresses;
 }
 
 /**
@@ -248,25 +254,59 @@ export interface SafeFetchOptions extends UrlSafetyOptions {
   fetchImpl?: typeof fetch;
 }
 
+type LookupCallback = (err: NodeJS.ErrnoException | null, address?: string | Array<{ address: string; family: number }>, family?: number) => void;
+
 /**
- * fetch() that follows redirects manually, re-validating every hop against the
- * SSRF policy, and records the full redirect chain for audits.
+ * A `lookup` for net.connect / tls.connect that answers with addresses validated earlier and never
+ * consults DNS. Honours a requested family and both callback shapes (`all: true` or a single address).
+ */
+export function pinnedLookup(addresses: string[]) {
+  const entries = addresses.map((address) => ({ address: address.replace(/^\[|\]$/g, ""), family: isIP(address.replace(/^\[|\]$/g, "")) }));
+  return (_hostname: string, options: { all?: boolean; family?: number | string } | number | LookupCallback, callback?: LookupCallback) => {
+    const cb = (typeof options === "function" ? options : callback)!;
+    const o = typeof options === "object" && options ? options : {};
+    const fam = typeof options === "number" ? options : o.family === "IPv4" ? 4 : o.family === "IPv6" ? 6 : Number(o.family ?? 0);
+    const pool = fam === 4 || fam === 6 ? entries.filter((e) => e.family === fam) : entries;
+    if (!pool.length) {
+      const err: NodeJS.ErrnoException = new Error(`No checked IPv${fam} address`);
+      err.code = "ENOTFOUND";
+      return process.nextTick(cb, err);
+    }
+    if (o.all) process.nextTick(cb, null, pool);
+    else process.nextTick(cb, null, pool[0]!.address, pool[0]!.family);
+  };
+}
+
+/**
+ * fetch() that follows redirects manually, re-validating every hop against the SSRF policy, and
+ * records the full redirect chain for audits. Each hop connects only to the addresses that were
+ * checked for it (a dispatcher whose lookup is pinned), so a DNS answer that changes after the check
+ * cannot redirect the connection to a private address. TLS still uses the URL's host name for SNI and
+ * certificate checks, and the Host header is the URL's.
  */
 export async function safeFetch(url: string, opts: SafeFetchOptions = {}): Promise<SafeFetchResult> {
   const max = opts.maxRedirects ?? 10;
-  const doFetch = opts.fetchImpl ?? fetch;
+  const doFetch = opts.fetchImpl ?? (undiciFetch as unknown as typeof fetch);
   const hops: SafeFetchHop[] = [];
   const seen = new Set<string>();
   let current = url;
   for (let i = 0; ; i++) {
-    await assertPublicUrl(current, opts);
-    const res = await doFetch(current, {
-      method: opts.method ?? "GET",
-      redirect: "manual",
-      headers: opts.headers,
-      body: opts.method === "POST" ? opts.body : undefined,
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
-    });
+    const addresses = await checkedAddresses(current, opts);
+    const dispatcher = new Agent({ connect: { lookup: pinnedLookup(addresses) as never }, keepAliveTimeout: 1_000, keepAliveMaxTimeout: 1_000 });
+    let res: Response;
+    try {
+      res = await doFetch(current, {
+        method: opts.method ?? "GET",
+        redirect: "manual",
+        headers: opts.headers,
+        body: opts.method === "POST" ? opts.body : undefined,
+        signal: AbortSignal.timeout(opts.timeoutMs ?? 15000),
+        dispatcher,
+      } as RequestInit);
+    } finally {
+      // Graceful: waits for this response's body to be read, then closes the pinned connection.
+      void dispatcher.close().catch(() => undefined);
+    }
     const loc = res.headers.get("location");
     if (res.status >= 300 && res.status < 400 && loc) {
       const next = new URL(loc, current).toString();
