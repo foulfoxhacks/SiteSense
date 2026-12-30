@@ -24,7 +24,7 @@ All limits are counted in the database, so they hold however many web processes 
 - Agents can never change policy rules, autonomy or roles.
 - Rule evaluation: the most specific matching rule wins. At equal specificity, deny beats require-approval, which beats allow. Risk above the workspace cap requires approval, and critical risk always does.
 - Budgets (pages crawled, API calls and so on) are taken atomically before work starts. A spent budget stops the action.
-- The current operations only read websites and write SiteSense's own records. No operation changes a website.
+- Crawls, audits and the other analysis operations only read websites and write SiteSense's own records. Two features change things outside SiteSense: **remediation** applies edits to a connected website (with a snapshot, verification and rollback; see [remediation.md](remediation.md)) and **Publish** posts to connected accounts. Both need a person's approval by default (owners and admins; API keys and agents can never approve). An owner or admin can add a policy rule that lets remediations apply without review, and the daily `remediations` budget is 0 until an admin raises it.
 
 ## MCP and plugins
 
@@ -32,7 +32,7 @@ The MCP server (`/api/mcp`, `sitesense mcp`) accepts API keys only, checks the k
 
 ## Outbound requests (SSRF)
 
-Every crawler request resolves DNS first and refuses private, loopback, link-local, CGNAT, cloud-metadata and IPv6 unique-local addresses. Every redirect hop is checked again. Crawling a private network needs an explicit per-website opt-in (`allowPrivateNetwork`), and the UI shows that setting.
+Every outbound request (crawls, webhooks, email and Mastodon connections, plugins, rendering) resolves DNS first and refuses any address that is not public unicast: private, loopback, link-local, CGNAT, multicast, broadcast, cloud-metadata, IPv6 unique-local, and IPv6 forms that embed or tunnel to such an address (IPv4-mapped in dotted or hex form, IPv4-compatible, NAT64, 6to4, Teredo). Ports other than 80, 443 and unprivileged ports are refused, as are well-known database and orchestration ports. The connection is made to the address that was checked (no second DNS lookup, so DNS rebinding cannot redirect it), and every redirect hop is checked again. A private target needs two things: the per-object opt-in (`allowPrivateNetwork`, which a workspace administrator sets) and the server-wide `SITESENSE_ALLOW_PRIVATE_NETWORK=1`, which only the operator can set; without the latter the opt-in has no effect and the UI says so. Exceptions that are not workspace configuration: the instance sign-in email sender (`SITESENSE_SMTP_URL`) and the preview twin's crawl of SiteSense's own local preview server.
 
 ## Crawling etiquette
 

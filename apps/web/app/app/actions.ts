@@ -10,6 +10,7 @@ import { approve, cancel, propose } from "@sitesense/autopilot";
 import { canModifyPolicies, type BudgetKind, type Permission } from "@sitesense/policies";
 import { enablePlugin, listLoadedPlugins } from "@sitesense/plugins";
 import { db } from "@/lib/db";
+import { privateOptInRefusal } from "@/lib/private-network";
 import { requirePermission, requireSession, WS_COOKIE } from "@/lib/auth";
 import { getAuth } from "@/lib/auth-server";
 import { withClientAddress } from "@sitesense/auth";
@@ -56,6 +57,7 @@ export async function addWebsite(_: FormState, formData: FormData): Promise<Form
     const project = (await repo.listProjects(d, s.workspace.id))[0] ?? (await repo.createProject(d, s.workspace.id, "Default project"));
     const allowPrivate = formData.get("allowPrivate") === "on";
     if (allowPrivate && !s.can("integration.manage")) return { error: "Only admins can allow private-network crawling." };
+    { const refusal = privateOptInRefusal(allowPrivate); if (refusal) return { error: refusal }; }
     const w = await repo.createWebsite(d, s.workspace.id, { projectId: project.id, url, crawlMaxPages: maxPages, recrawlIntervalHours: interval, allowPrivateNetwork: allowPrivate });
     await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "website.create", target: w.id, data: { url } });
     revalidatePath("/app/websites");
@@ -193,6 +195,7 @@ const formInput = (fd: FormData) => ({
 export async function createWebhookAction(_: FormState, formData: FormData): Promise<FormState> {
   try {
     const { ctx } = await integrationContext("integration.manage");
+    { const refusal = privateOptInRefusal(formInput(formData).allowPrivateNetwork); if (refusal) return { error: refusal }; }
     const r = await connectProvider(ctx, "webhook", formInput(formData));
     if (!r.ok) return { error: Object.values(r.errors).join(" ") };
     revalidatePath("/app/settings/webhooks");
@@ -239,6 +242,7 @@ export async function checkIntegrationHealthAction(formData: FormData) {
 export async function createEmailAction(_: FormState, formData: FormData): Promise<FormState> {
   try {
     const { ctx } = await integrationContext("integration.manage");
+    { const refusal = privateOptInRefusal(formData.get("allowPrivate") === "on"); if (refusal) return { error: refusal }; }
     const r = await connectProvider(ctx, "smtp", {
       label: formData.get("label") ?? "",
       host: formData.get("host") ?? "",
@@ -295,6 +299,7 @@ export async function addCompetitorAction(_: FormState, formData: FormData): Pro
     if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > COMPETITOR_MAX_PAGES) return { error: `Page budget must be between 1 and ${COMPETITOR_MAX_PAGES.toLocaleString("en")}.` };
     const allowPrivate = formData.get("allowPrivate") === "on";
     if (allowPrivate && !s.can("integration.manage")) return { error: "Only owners and admins can allow a private-network competitor." };
+    { const refusal = privateOptInRefusal(allowPrivate); if (refusal) return { error: refusal }; }
     if (!allowPrivate) {
       try {
         await assertPublicUrl(checked.url);

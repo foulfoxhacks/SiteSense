@@ -24,7 +24,10 @@ export interface SmtpOptions {
   security: SmtpSecurity;
   username?: string;
   password?: string;
+  /** Allow a private address; takes effect only when the instance allows it (see instanceAllowsPrivateNetwork) or operatorConfigured. */
   allowPrivateNetwork?: boolean;
+  /** The server comes from the operator's environment (the sign-in email sender), not from a workspace. */
+  operatorConfigured?: boolean;
   /** Per network step. Default 15 s. */
   timeoutMs?: number;
   /** Extra TLS settings, for example a private CA. Certificates are always verified unless this says otherwise. */
@@ -189,7 +192,7 @@ async function open(o: SmtpOptions): Promise<{ s: Session; extensions: string[];
   const host = o.host.replace(/^\[|\]$/g, "");
   let addresses: string[];
   try {
-    addresses = await resolvePublicHost(host, { allowPrivateNetwork: o.allowPrivateNetwork, resolve: o.resolve }, host);
+    addresses = await resolvePublicHost(host, { allowPrivateNetwork: o.allowPrivateNetwork, operatorConfigured: o.operatorConfigured, resolve: o.resolve }, host);
   } catch (e) {
     // A host that resolves to a private address stays refused until the settings change.
     const msg = (e as Error).message;

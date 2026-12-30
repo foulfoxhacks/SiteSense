@@ -11,6 +11,9 @@
 import * as repo from "@sitesense/database";
 import { actionJobKey, propose } from "@sitesense/autopilot";
 
+// Local fixture servers on 127.0.0.1: this harness runs as a development instance (private-network opt-ins allowed).
+process.env.SITESENSE_ALLOW_PRIVATE_NETWORK ??= "1";
+
 const arg = (n: string, d?: string) => { const i = process.argv.indexOf(`--${n}`); return i > 0 ? process.argv[i + 1]! : d; };
 const base = arg("url");
 if (!base) { console.error("--url required"); process.exit(2); }

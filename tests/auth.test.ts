@@ -8,7 +8,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { readFileSync } from "node:fs";
-import { authConfigFromEnv, createAuth, deriveAuthSecret, TURNSTILE_ACTION, type Auth, type AuthConfig, type AuthMailer } from "@sitesense/auth";
+import { AUTH_LIMITS, authConfigFromEnv, createAuth, deriveAuthSecret, TURNSTILE_ACTION, type Auth, type AuthConfig, type AuthMailer } from "@sitesense/auth";
 import { hashPassword } from "@sitesense/core";
 import * as repo from "@sitesense/database";
 import { freshDb, seedWorkspace } from "./helpers";
@@ -456,6 +456,27 @@ describe("Turnstile", () => {
     expect((await c.post("/request-password-reset", { email: uniq("x") })).status).toBe(400);
     expect((await c.post("/request-password-reset", { email: uniq("x") }, { "x-captcha-response": "pass" })).status).toBe(200);
     expect((await c.get("/passkey/generate-authenticate-options")).status).toBe(200);
+  });
+
+  it("does not let requests without a solved captcha use up a person's per-email budget (audit M1)", async () => {
+    const s = await seedWorkspace(h, uniq("lockout"));
+    // More failed-captcha attempts than the per-email limits, each from a different address.
+    for (let i = 0; i < AUTH_LIMITS.loginPerEmail.limit + 5; i++) {
+      expect((await client(`198.51.100.${i}`, withCaptcha).post("/sign-in/email", { email: s.user.email, password: "guess" }, { "x-captcha-response": "fail" })).status).toBe(403);
+    }
+    for (let i = 0; i < AUTH_LIMITS.emailPerEmail.limit + 2; i++) {
+      expect((await client(`198.51.101.${i}`, withCaptcha).post("/request-password-reset", { email: s.user.email })).status).toBe(400);
+    }
+    expect((await client("203.0.113.70", withCaptcha).post("/sign-in/email", { email: s.user.email, password: PASSWORD }, { "x-captcha-response": "pass" })).status).toBe(200);
+    expect((await client("203.0.113.71", withCaptcha).post("/request-password-reset", { email: s.user.email }, { "x-captcha-response": "pass" })).status).toBe(200);
+  });
+
+  it("still caps per-email attempts that solved the captcha", async () => {
+    const s = await seedWorkspace(h, uniq("solved"));
+    for (let i = 0; i < AUTH_LIMITS.emailPerEmail.limit; i++) {
+      expect((await client(`198.51.102.${i}`, withCaptcha).post("/request-password-reset", { email: s.user.email }, { "x-captcha-response": "pass" })).status).toBe(200);
+    }
+    expect((await client("198.51.102.200", withCaptcha).post("/request-password-reset", { email: s.user.email }, { "x-captcha-response": "pass" })).status).toBe(429);
   });
 
   it("fails closed when siteverify cannot be reached", async () => {

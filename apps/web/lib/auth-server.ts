@@ -12,11 +12,10 @@ export function getAuthContext(): Promise<{ auth: Auth; config: AuthConfig }> {
   g.__sitesenseAuth ??= (async () => {
     const d = await db();
     const config = authConfigFromEnv();
-    const secretKey = process.env.SITESENSE_SECRET_KEY ?? "";
     const auth = createAuth({
       db: d,
       config,
-      mailer: secretKey ? createSmtpMailer(d, { secretKey, log: (m, x) => log.warn(m, x) }) : undefined,
+      mailer: createSmtpMailer({ log: (m, x) => log.warn(m, x) }),
       // Lets server actions that call auth.api set and clear cookies. Must be the last plugin.
       plugins: [nextCookies()],
       log: (m, x) => log.warn(m, x),
@@ -36,8 +35,7 @@ export async function getAuth(): Promise<Auth> {
 /** What the sign-in pages may offer: only configured methods are shown. */
 export async function signInOptions() {
   const { config } = await getAuthContext();
-  const secretKey = process.env.SITESENSE_SECRET_KEY ?? "";
-  const emailReady = secretKey ? await createSmtpMailer(await db(), { secretKey }).configured() : false;
+  const emailReady = await createSmtpMailer().configured();
   return {
     google: !!config.google,
     github: !!config.github,

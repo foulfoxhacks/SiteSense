@@ -138,7 +138,7 @@ export function ConnectMastodonForm() {
           <input id="md-token" name="token" type="password" autoComplete="off" required value={f.token} onChange={(e) => setF({ ...f, token: e.target.value })} aria-describedby="md-help" className={inputClass} /></div>
       </div>
       <p id="md-help" className="text-[12px] text-muted">On your instance: Preferences, Development, New application, with scopes write:statuses and read:accounts. Copy "Your access token".</p>
-      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => setF({ ...f, allowPrivate: e.target.checked })} className="accent-[var(--accent)]" />The instance is on my own network (allows private addresses and http)</label>
+      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => setF({ ...f, allowPrivate: e.target.checked })} className="accent-[var(--accent)]" />The instance is on my own network (allows private addresses and http; needs SITESENSE_ALLOW_PRIVATE_NETWORK=1 on the server)</label>
       <button className={buttonClass.primary} disabled={pending} type="submit">Save Mastodon connection</button>
       <Feedback state={state} />
     </form>

@@ -23,6 +23,9 @@ import * as repo from "@sitesense/database";
 import { propose, runOnce } from "@sitesense/autopilot";
 import { isolationSupport, loadPlugins, parsePolicy, permissionArgs, unloadPlugins } from "@sitesense/plugins";
 
+// Local fixture servers on 127.0.0.1: this harness runs as a development instance (private-network opt-ins allowed).
+process.env.SITESENSE_ALLOW_PRIVATE_NETWORK ??= "1";
+
 const allowWeak = process.argv.includes("--allow-weak");
 const ROOT = resolve(import.meta.dirname, "..");
 const checks: Array<[string, boolean]> = [];

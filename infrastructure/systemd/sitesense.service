@@ -15,8 +15,11 @@ EnvironmentFile=/etc/sitesense/sitesense.env
 # A bare command name is looked up in systemd's fixed search path (/usr/local/bin before /usr/bin), so
 # this works for distribution packages (/usr/bin/node) and the official binaries (/usr/local/bin/node).
 ExecStart=node --import tsx packages/cli/src/bin.ts start
+# The recovery supervisor restarts the web app and worker itself; when one keeps failing (its circuit
+# opens) it stops everything and exits non-zero, and `sitesense start` passes that status on, so this
+# restarts the whole service. A missing build or database setting also exits non-zero (fix and restart).
 Restart=on-failure
-RestartSec=5
+RestartSec=10
 # The supervisor stops its children on SIGTERM; give a running job time to be handed back.
 TimeoutStopSec=90
 KillMode=mixed

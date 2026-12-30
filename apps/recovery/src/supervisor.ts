@@ -13,7 +13,7 @@
  * It never performs destructive data operations.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 
@@ -25,6 +25,8 @@ export interface ManagedProcess {
   cwd?: string;
   /** HTTP endpoint that must return 2xx with JSON {ok:true}. */
   healthUrl?: string;
+  /** Extra headers for the health probe (the web app's probe token, so it answers with details). */
+  healthHeaders?: Record<string, string>;
 }
 
 export interface SupervisorOptions {
@@ -41,6 +43,18 @@ export interface SupervisorOptions {
   circuitCooldownMs?: number;
   /** Grace period after start before probes count. */
   startupGraceMs?: number;
+  /** How long a process gets to exit after SIGTERM before SIGKILL (restarts and shutdown). Default 10 s. */
+  stopGraceMs?: number;
+  /**
+   * Called when a process's circuit opens (too many restarts in the window). The entry point uses it to
+   * stop and exit non-zero, so a service manager (systemd Restart=on-failure) takes over. Without it
+   * the supervisor waits circuitCooldownMs and tries once more.
+   */
+  onCircuitOpen?: (name: string) => void;
+  /** incidents.jsonl is rotated to incidents.jsonl.1 when it grows past this. Default 5 MB. */
+  incidentLogMaxBytes?: number;
+  /** Evidence and recovery actions kept per incident (the first one and the most recent). Default 100. */
+  maxIncidentEntries?: number;
   spawnImpl?: typeof spawn;
   fetchImpl?: typeof fetch;
   log?: (line: Record<string, unknown>) => void;
@@ -78,12 +92,13 @@ export class Supervisor {
   private probeTimer: NodeJS.Timeout | null = null;
   private statusTimer: NodeJS.Timeout | null = null;
   private stopped = false;
-  readonly o: Required<Omit<SupervisorOptions, "spawnImpl" | "fetchImpl" | "log">> & Pick<SupervisorOptions, "spawnImpl" | "fetchImpl" | "log">;
+  readonly o: Required<Omit<SupervisorOptions, "spawnImpl" | "fetchImpl" | "log" | "onCircuitOpen">> & Pick<SupervisorOptions, "spawnImpl" | "fetchImpl" | "log" | "onCircuitOpen">;
 
   constructor(opts: SupervisorOptions) {
     this.o = {
       probeIntervalMs: 10_000, probeTimeoutMs: 5_000, failureThreshold: 3, maxRestarts: 5, restartWindowMs: 10 * 60_000,
-      backoffBaseMs: 1_000, backoffMaxMs: 60_000, circuitCooldownMs: 10 * 60_000, startupGraceMs: 30_000, ...opts,
+      backoffBaseMs: 1_000, backoffMaxMs: 60_000, circuitCooldownMs: 10 * 60_000, startupGraceMs: 30_000,
+      stopGraceMs: 10_000, incidentLogMaxBytes: 5 * 1024 * 1024, maxIncidentEntries: 100, ...opts,
     };
     mkdirSync(this.o.stateDir, { recursive: true });
   }
@@ -110,14 +125,40 @@ export class Supervisor {
     await Promise.all([...this.procs.values()].map((st) => {
       st.stopping = true;
       if (st.restartTimer) clearTimeout(st.restartTimer);
-      if (!st.child || st.child.exitCode !== null) return Promise.resolve();
-      return new Promise<void>((res) => {
-        const t = setTimeout(() => { st.child?.kill("SIGKILL"); res(); }, 10_000);
-        st.child!.once("exit", () => { clearTimeout(t); res(); });
-        st.child!.kill("SIGTERM");
-      });
+      return st.child ? this.terminate(st.child) : Promise.resolve();
     }));
     this.writeStatus();
+  }
+
+  /** SIGTERM, then SIGKILL after stopGraceMs; resolves once the process has exited (or 5 s after SIGKILL). */
+  private terminate(child: ChildProcess): Promise<void> {
+    if (child.exitCode !== null || child.signalCode !== null) return Promise.resolve();
+    return new Promise<void>((res) => {
+      const hard = setTimeout(() => {
+        this.log("process.kill", { pid: child.pid, after: "SIGTERM grace expired" });
+        child.kill("SIGKILL");
+      }, this.o.stopGraceMs);
+      const giveUp = setTimeout(() => {
+        this.log("process.exit-unconfirmed", { pid: child.pid });
+        res();
+      }, this.o.stopGraceMs + 5_000);
+      child.once("exit", () => { clearTimeout(hard); clearTimeout(giveUp); res(); });
+      child.kill("SIGTERM");
+    });
+  }
+
+  /**
+   * Replaces a process: the old one (if still running) must have exited before the new one starts, so
+   * the new one does not fail on a port or lock the old one still holds (EADDRINUSE, db.lock).
+   */
+  private async relaunch(st: ProcState) {
+    const old = st.child;
+    if (old) {
+      st.stopping = true;
+      await this.terminate(old);
+    }
+    st.restartTimer = null;
+    this.launch(st);
   }
 
   private launch(st: ProcState) {
@@ -154,30 +195,25 @@ export class Supervisor {
       inc.severity = "critical";
       this.addAction(inc, `circuit opened after ${st.restarts.length} restarts in window; automatic restarts paused for ${Math.round(this.o.circuitCooldownMs / 1000)}s`, false);
       this.log("circuit.open", { name: st.def.name });
+      if (this.o.onCircuitOpen) {
+        this.addAction(inc, "circuit opened: handing over to the service manager (supervisor exits non-zero)", false);
+        this.writeStatus();
+        this.o.onCircuitOpen(st.def.name);
+        return;
+      }
       st.restartTimer = setTimeout(() => {
-        st.restartTimer = null;
         st.circuit = "half-open";
         this.addAction(inc, "circuit half-open: one trial restart", true);
         st.restarts.push(Date.now());
-        if (st.child) { st.stopping = true; st.child.kill("SIGTERM"); }
-        this.launch(st);
+        void this.relaunch(st);
       }, this.o.circuitCooldownMs);
       return;
     }
     const delay = this.backoff(st);
     st.restarts.push(now);
     this.addAction(inc, `restart scheduled in ${delay}ms (attempt ${st.restarts.length}/${this.o.maxRestarts})`, true);
-    st.restartTimer = setTimeout(() => {
-      st.restartTimer = null;
-      if (st.child) {
-        // Unhealthy but still running: terminate before relaunching.
-        const old = st.child;
-        st.stopping = true;
-        old.kill("SIGTERM");
-        setTimeout(() => { if (old.exitCode === null) old.kill("SIGKILL"); }, 5000);
-      }
-      this.launch(st);
-    }, delay);
+    // Unhealthy but still running: terminate (and wait for the exit) before relaunching.
+    st.restartTimer = setTimeout(() => void this.relaunch(st), delay);
   }
 
   async probeAll() {
@@ -191,7 +227,7 @@ export class Supervisor {
     let ok = false;
     let detail = "";
     try {
-      const res = await (this.o.fetchImpl ?? fetch)(st.def.healthUrl, { signal: AbortSignal.timeout(this.o.probeTimeoutMs) });
+      const res = await (this.o.fetchImpl ?? fetch)(st.def.healthUrl, { headers: st.def.healthHeaders, signal: AbortSignal.timeout(this.o.probeTimeoutMs) });
       const body = (await res.json().catch(() => ({}))) as { ok?: boolean; checks?: unknown };
       ok = res.ok && body.ok === true;
       detail = `HTTP ${res.status} ${JSON.stringify(body.checks ?? body).slice(0, 300)}`;
@@ -222,6 +258,7 @@ export class Supervisor {
       inc.title = title;
     }
     inc.evidence.push({ at: new Date().toISOString(), detail });
+    this.trim(inc.evidence);
     this.persistIncident(inc);
     return inc;
   }
@@ -229,6 +266,7 @@ export class Supervisor {
   private addAction(inc: Incident, action: string, ok: boolean) {
     inc.status = "mitigating";
     inc.recoveryActions.push({ at: new Date().toISOString(), action, ok });
+    this.trim(inc.recoveryActions);
     this.persistIncident(inc);
   }
 
@@ -240,13 +278,29 @@ export class Supervisor {
     const mins = ((Date.parse(inc.resolvedAt) - Date.parse(inc.openedAt)) / 60000).toFixed(1);
     inc.summary = `${inc.title}. Duration ${mins} min. ${inc.evidence.length} observations, ${inc.recoveryActions.length} recovery actions. First evidence: ${inc.evidence[0]?.detail}. ${detail}`;
     inc.evidence.push({ at: inc.resolvedAt, detail });
+    this.trim(inc.evidence);
     this.persistIncident(inc);
     this.incidents.delete(component);
     this.log("incident.resolved", { component });
   }
 
+  /** Keeps the first entry (what started it) and the most recent ones, so a long incident stays small. */
+  private trim<T>(list: T[]) {
+    const max = Math.max(2, this.o.maxIncidentEntries);
+    if (list.length > max) list.splice(1, list.length - max);
+  }
+
+  /** Appends the incident's current state; rotates the file to incidents.jsonl.1 past incidentLogMaxBytes. */
   private persistIncident(inc: Incident) {
-    appendFileSync(join(this.o.stateDir, "incidents.jsonl"), JSON.stringify(inc) + "\n");
+    const file = join(this.o.stateDir, "incidents.jsonl");
+    try {
+      if (statSync(file).size > this.o.incidentLogMaxBytes) renameSync(file, `${file}.1`);
+    } catch { /* no file yet */ }
+    try {
+      appendFileSync(file, JSON.stringify(inc) + "\n");
+    } catch (e) {
+      this.log("incident.write-failed", { error: (e as Error).message });
+    }
   }
 
   status() {

@@ -20,7 +20,7 @@
  * The instance address is chosen by the user, so every request is SSRF-checked and redirects are not
  * followed (the token would go with them).
  */
-import { safeFetch, UnsafeUrlError } from "@sitesense/core";
+import { privateNetworkAllowed, safeFetch, UnsafeUrlError } from "@sitesense/core";
 import * as repo from "@sitesense/database";
 import type { ConnectionSummary, IntegrationProvider, ProviderContext } from "../contract";
 
@@ -44,7 +44,8 @@ export function mastodonOrigin(input: string, allowPrivateNetwork: boolean) {
   let u: URL;
   try { u = new URL(s); } catch { throw new MastodonError("Enter the instance address, such as mastodon.social.", null, "invalid"); }
   if (u.username || u.password || (u.pathname !== "/" && u.pathname !== "") || u.search || u.hash) throw new MastodonError("Enter only the instance address, such as mastodon.social.", null, "invalid");
-  if (u.protocol !== "https:" && !(allowPrivateNetwork && u.protocol === "http:")) throw new MastodonError("The instance must use https.", null, "invalid");
+  // http only for an instance on a private network, which the operator must allow for the whole server.
+  if (u.protocol !== "https:" && !(privateNetworkAllowed({ allowPrivateNetwork }) && u.protocol === "http:")) throw new MastodonError("The instance must use https.", null, "invalid");
   return u.origin;
 }
 
@@ -54,6 +55,7 @@ async function call<T>(t: MastodonTarget, token: string | null, method: "GET" | 
   if (body) headers["content-type"] = "application/x-www-form-urlencoded";
   let res: Response;
   try {
+    if (t.instance.startsWith("http:") && !privateNetworkAllowed(t)) throw new UnsafeUrlError("http is only allowed for a private-network instance, which this server does not allow (SITESENSE_ALLOW_PRIVATE_NETWORK)", t.instance);
     const r = await safeFetch(`${t.instance}${path}`, { method, headers, body: body?.toString(), maxRedirects: 0, allowPrivateNetwork: t.allowPrivateNetwork, timeoutMs: 20_000 });
     res = r.response;
   } catch (e) {

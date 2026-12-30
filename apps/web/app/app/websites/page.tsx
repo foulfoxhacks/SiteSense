@@ -6,6 +6,7 @@ import { ago } from "@/lib/format";
 import { AddWebsiteForm } from "@/components/forms";
 import { buttonClass, Empty, PageHeader, Panel, StatusText } from "@/components/ui";
 import { crawlNow } from "../actions";
+import { privateNetworkBadge } from "@/lib/private-network";
 
 export const metadata = { title: "Websites" };
 
@@ -28,7 +29,7 @@ export default async function WebsitesPage() {
                 const c = latest(w.id);
                 return (
                   <tr key={w.id}>
-                    <td><Link className="font-mono text-[12.5px] hover:underline" href={`/app/websites/${w.id}`}>{w.url}</Link>{w.allowPrivateNetwork && <span className="ml-2 text-[11px] text-medium">private network allowed</span>}</td>
+                    <td><Link className="font-mono text-[12.5px] hover:underline" href={`/app/websites/${w.id}`}>{w.url}</Link>{w.allowPrivateNetwork && <span className="ml-2 text-[11px] text-medium">{privateNetworkBadge()}</span>}</td>
                     <td>{c ? <><StatusText status={c.status} /> <span className="text-muted">{ago(c.createdAt)}</span></> : <span className="text-muted">Never crawled</span>}</td>
                     <td className="tabular-nums">{c?.pagesCrawled ?? "–"}</td>
                     <td className="tabular-nums text-muted">{w.crawlMaxPages.toLocaleString()} pages, depth {w.crawlMaxDepth}</td>

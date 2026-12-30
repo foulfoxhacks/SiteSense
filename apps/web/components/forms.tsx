@@ -109,7 +109,7 @@ export function CreateWebhookForm() {
           ))}
         </div>
       </fieldset>
-      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={allowPrivate} onChange={(e) => setAllowPrivate(e.target.checked)} className="accent-[var(--accent)]" />Allow private network (for an endpoint on your own network; otherwise private and local addresses are refused)</label>
+      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={allowPrivate} onChange={(e) => setAllowPrivate(e.target.checked)} className="accent-[var(--accent)]" />Allow private network (for an endpoint on your own network; only if the server sets SITESENSE_ALLOW_PRIVATE_NETWORK=1; otherwise private and local addresses are refused)</label>
       <button className={buttonClass.primary} disabled={pending} type="submit">Add webhook</button>
       <Feedback state={state} />
       {state?.secret && (
@@ -163,7 +163,7 @@ export function CreateEmailForm() {
           ))}
         </div>
       </fieldset>
-      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow private network (for a server on your own network; otherwise private and local addresses are refused)</label>
+      <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow private network (for a server on your own network; only if the server sets SITESENSE_ALLOW_PRIVATE_NETWORK=1; otherwise private and local addresses are refused)</label>
       <button className={buttonClass.primary} disabled={pending} type="submit">Add email connection</button>
       <Feedback state={state} />
     </form>
@@ -192,7 +192,7 @@ export function AddCompetitorForm({ websites, canAllowPrivate, maxPages }: { web
         <div><label htmlFor="cp-pages" className={labelClass}>Page budget per crawl</label><input id="cp-pages" name="maxPages" type="number" min={1} max={maxPages} value={f.maxPages} onChange={(e) => set("maxPages", e.target.value)} className={inputClass} /></div>
       </div>
       {canAllowPrivate && (
-        <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow a private or local address (development only)</label>
+        <label className="flex items-center gap-1.5 text-[13px]"><input type="checkbox" name="allowPrivate" checked={f.allowPrivate} onChange={(e) => set("allowPrivate", e.target.checked)} className="accent-[var(--accent)]" />Allow a private or local address (development only; needs SITESENSE_ALLOW_PRIVATE_NETWORK=1 on the server)</label>
       )}
       <button className={buttonClass.primary} disabled={pending} type="submit">{pending ? "Adding…" : "Add competitor"}</button>
       <Feedback state={state} />

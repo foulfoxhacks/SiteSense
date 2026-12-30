@@ -1,10 +1,15 @@
 # Configuration
 
-All settings are environment variables. The CLI reads `.env` from the current directory. Nothing else is configured outside the database.
+All settings are environment variables. The CLI reads `.env` from the current directory, or the file given with `--env-file <path>` (or `SITESENSE_ENV_FILE`), parsed like dotenv: values may be quoted, may contain `&` and `#`, and lines may start with `export `. Variables already set in the environment win. Nothing else is configured outside the database.
 
 | Variable | Default | Used by | Meaning |
 |---|---|---|---|
-| `DATABASE_URL` | `pglite://<SITESENSE_DATA_DIR>/db` | all | `postgres://…` for PostgreSQL, `pglite://<dir>` for embedded, `memory://` for an in-memory database (tests). Hosted PostgreSQL such as Neon: use the URL as given (`?sslmode=require&channel_binding=require`); see [authentication.md](authentication.md#moving-to-neon). |
+| `DATABASE_URL` | `pglite://<SITESENSE_DATA_DIR>/db`, except in production (see `SITESENSE_EMBEDDED_DB`) | all | `postgres://…` for PostgreSQL, `pglite://<dir>` for embedded, `memory://` for an in-memory database (tests). Hosted PostgreSQL such as Neon: use the URL as given (`?sslmode=require&channel_binding=require`); see [authentication.md](authentication.md#moving-to-neon). |
+| `SITESENSE_EMBEDDED_DB` | unset (`init` writes `1` to `.env` when it sets up the embedded database) | all | In production (`NODE_ENV=production`, which `next start` and the Docker image set; `sitesense start` checks it too) a missing `DATABASE_URL` is refused unless this is `1`, so an env file that failed to load cannot silently start an empty embedded database. `sitesense doctor` warns when the embedded database is used in production. |
+| `SITESENSE_ALLOW_PRIVATE_NETWORK` | unset (off) | web, worker, CLI | `1` lets the per-object "allow private network" opt-ins (websites, competitors, webhooks, email and Mastodon connections, `--allow-private`) take effect. Off: private, loopback and link-local targets are refused everywhere, whatever a workspace administrator ticked, and the UI says so. Enforced in the SSRF guard (`packages/core/src/url.ts`). Set it only on development or single-tenant installs. |
+| `SITESENSE_SMTP_URL` | unset | web | Instance-level sender for sign-in emails (password reset, verification, invitations): `smtps://user:pass@host:465`, `smtp://user:pass@host:587` (STARTTLS) or `smtp://127.0.0.1:25?security=none` (local relay, no credentials). Percent-encode special characters in the user and password. Workspace email connections are never used for sign-in emails. See [authentication.md](authentication.md). |
+| `SITESENSE_SMTP_FROM` | unset | web | Sender address for sign-in emails (required with `SITESENSE_SMTP_URL`, or `?from=` in the URL). |
+| `SITESENSE_ENV_FILE` | unset | CLI | Env file to read instead of `./.env` (same as `--env-file`). |
 | `SITESENSE_DATA_DIR` | `./.sitesense-data` | all | Embedded database, lock file and recovery state (`recovery/status.json`, `recovery/incidents.jsonl`). |
 | `SITESENSE_SECRET_KEY` | none; `init` generates one | web, worker, CLI | Key for AES-256-GCM encryption of stored credentials (webhook signing secrets, SMTP passwords). Losing it makes those credentials unrecoverable. To change it, see [Rotating the secret key](#rotating-the-secret-key). |
 | `SITESENSE_NEW_SECRET_KEY` | unset | CLI | Only for `sitesense secrets rotate`: the key to re-encrypt with. |

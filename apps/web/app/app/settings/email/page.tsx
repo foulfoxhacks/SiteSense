@@ -6,6 +6,7 @@ import { ago } from "@/lib/format";
 import { CreateEmailForm } from "@/components/forms";
 import { buttonClass, Denied, PageHeader, Panel, StatusText } from "@/components/ui";
 import { checkIntegrationHealthAction, removeEmailAction, testEmailAction, toggleEmailAction } from "../../actions";
+import { privateNetworkBadge } from "@/lib/private-network";
 
 export const metadata = { title: "Email" };
 export const dynamic = "force-dynamic";
@@ -39,7 +40,7 @@ export default async function EmailPage() {
                     <span className="break-all">{c.label}</span>
                     <span className="block break-all font-mono text-[11.5px] text-muted">{cfg.host}:{cfg.port} · {cfg.security}{cfg.username ? ` · signs in as ${cfg.username}` : ""}</span>
                     <span className="block font-mono text-[11.5px] text-muted">{cfg.events.join(", ")}</span>
-                    {cfg.allowPrivateNetwork && <span className="block text-[12px] text-medium">private network allowed</span>}
+                    {cfg.allowPrivateNetwork && <span className="block text-[12px] text-medium">{privateNetworkBadge()}</span>}
                   </td>
                   <td className="break-all text-[12.5px]">{cfg.recipients.join(", ")}</td>
                   <td>

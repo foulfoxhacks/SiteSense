@@ -7,6 +7,7 @@ import { ago } from "@/lib/format";
 import { AddCompetitorForm } from "@/components/forms";
 import { buttonClass, Empty, PageHeader, Panel, StatusText } from "@/components/ui";
 import { crawlCompetitorNow, removeCompetitorAction } from "../actions";
+import { privateNetworkBadge } from "@/lib/private-network";
 
 export const metadata = { title: "Competitors" };
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export default async function CompetitorsPage() {
             <tbody>
               {rows.map(({ c, site, last, links }) => (
                 <tr key={c.id}>
-                  <td><Link className="break-all font-mono text-[12.5px] hover:underline" href={`/app/competitors/${c.id}`}>{c.url}</Link>{c.label && <span className="block text-[12px] text-muted">{c.label}</span>}{c.allowPrivateNetwork && <span className="block text-[11px] text-medium">private network allowed</span>}</td>
+                  <td><Link className="break-all font-mono text-[12.5px] hover:underline" href={`/app/competitors/${c.id}`}>{c.url}</Link>{c.label && <span className="block text-[12px] text-muted">{c.label}</span>}{c.allowPrivateNetwork && <span className="block text-[11px] text-medium">{privateNetworkBadge()}</span>}</td>
                   <td className="break-all font-mono text-[12px] text-muted">{site?.url ?? "–"}</td>
                   <td>{last ? <><StatusText status={last.status} /> <span className="text-muted">{ago(last.startedAt)}</span>{last.error && <span className="block text-[12px] text-critical">{last.error}</span>}</> : <span className="text-muted">Never crawled</span>}</td>
                   <td className="tabular-nums">{last?.pagesCrawled ?? "–"}<span className="block text-[11.5px] text-muted">budget {c.crawlMaxPages.toLocaleString()}</span></td>

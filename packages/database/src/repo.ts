@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, ilike, inArray, isNull, lt, or, sql, type SQL } from "drizzle-orm";
 import { decryptSecret, encryptSecret, eventMatches, hashPassword, randomToken, sha256, verifyPassword } from "@sitesense/core";
 import { queueChatDeliveries } from "./growth";
-import type { BudgetKind, BudgetState, PolicyRule, Role } from "@sitesense/policies";
+import { roleHas, type BudgetKind, type BudgetState, type Permission, type PolicyRule, type Role } from "@sitesense/policies";
 import type { Db } from "./client";
 import * as t from "./schema";
 
@@ -120,7 +120,10 @@ export async function setUserDisabled(db: Db, email: string, disabled: boolean) 
   const u = await findUserByEmail(db, email);
   if (!u) return false;
   await db.update(t.users).set({ disabled, updatedAt: new Date() }).where(eq(t.users.id, u.id));
-  if (disabled) await revokeUserSessions(db, u.id);
+  if (disabled) {
+    await revokeUserSessions(db, u.id);
+    await revokeKeysCreatedBy(db, u.id);
+  }
   return true;
 }
 
@@ -148,20 +151,6 @@ export async function addMember(db: Db, input: { workspaceId: string; email: str
     await tx.insert(t.auditEvents).values({ workspaceId: input.workspaceId, actorKind: input.invitedBy ? "user" : "system", actorId: input.invitedBy ?? "cli", action: "member.add", target: user!.id, data: { role: input.role, createdUser: created } });
     return { user: user!, created };
   });
-}
-
-/**
- * The SMTP connection used for sign-in emails (password reset, verification): the first connected
- * email connection in the user's workspaces, oldest membership first. Without a user, any connected
- * one (to tell whether sign-in emails can be sent at all). Includes the encrypted credential.
- */
-export async function smtpConnectionForUser(db: Db, userId?: string) {
-  const base = db.select({ c: t.integrations }).from(t.integrations);
-  const rows = userId
-    ? await base.innerJoin(t.memberships, and(eq(t.memberships.workspaceId, t.integrations.workspaceId), eq(t.memberships.userId, userId)))
-      .where(and(eq(t.integrations.provider, SMTP_PROVIDER), eq(t.integrations.status, "connected"))).orderBy(asc(t.memberships.createdAt), asc(t.integrations.createdAt)).limit(1)
-    : await base.where(and(eq(t.integrations.provider, SMTP_PROVIDER), eq(t.integrations.status, "connected"))).orderBy(asc(t.integrations.createdAt)).limit(1);
-  return rows[0]?.c ?? null;
 }
 
 /** Members of a workspace with their sign-in methods (for the Members page). */
@@ -195,6 +184,7 @@ export async function removeMember(db: Db, workspaceId: string, userId: string, 
     }
     await tx.delete(t.memberships).where(eq(t.memberships.id, m.id));
     await tx.delete(t.authSessions).where(eq(t.authSessions.userId, userId));
+    await revokeKeysCreatedBy(tx, userId, workspaceId);
     await tx.insert(t.auditEvents).values({ workspaceId, actorKind: "user", actorId, action: "member.remove", target: userId });
     return true;
   });
@@ -233,11 +223,32 @@ export async function createApiKey(db: Db, workspaceId: string, name: string, sc
   return { key: secret, record: row! };
 }
 
+/**
+ * The key for a secret, or null when it is unknown or revoked. A key never outlives or outranks its
+ * creator: when the creator is no longer a member of the key's workspace or is disabled, the key is
+ * refused; its scopes are narrowed to what the creator's current role allows (null when none are left).
+ * Keys with no recorded creator (created by the system or the CLI) keep their scopes.
+ */
 export async function verifyApiKey(db: Db, secret: string) {
   const [k] = await db.select().from(t.apiKeys).where(and(eq(t.apiKeys.keyHash, sha256(secret)), isNull(t.apiKeys.revokedAt)));
   if (!k) return null;
+  let scopes = k.scopes;
+  if (k.createdBy) {
+    const [m] = await db.select({ role: t.memberships.role, disabled: t.users.disabled }).from(t.memberships)
+      .innerJoin(t.users, eq(t.users.id, t.memberships.userId))
+      .where(and(eq(t.memberships.workspaceId, k.workspaceId), eq(t.memberships.userId, k.createdBy)));
+    if (!m || m.disabled) return null;
+    scopes = k.scopes.filter((s) => roleHas(m.role as Role, s as Permission));
+    if (!scopes.length) return null;
+  }
   await db.update(t.apiKeys).set({ lastUsedAt: new Date() }).where(eq(t.apiKeys.id, k.id));
-  return k;
+  return { ...k, scopes };
+}
+
+/** Revokes the API keys a user created (in one workspace, or everywhere). */
+async function revokeKeysCreatedBy(db: Pick<Db, "update">, userId: string, workspaceId?: string) {
+  await db.update(t.apiKeys).set({ revokedAt: new Date() })
+    .where(and(eq(t.apiKeys.createdBy, userId), isNull(t.apiKeys.revokedAt), workspaceId ? eq(t.apiKeys.workspaceId, workspaceId) : undefined));
 }
 
 export async function listApiKeys(db: Db, workspaceId: string) {
