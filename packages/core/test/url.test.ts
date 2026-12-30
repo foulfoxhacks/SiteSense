@@ -33,6 +33,45 @@ describe("SSRF protection", () => {
   });
 });
 
+describe("SSRF guard: IPv6 encodings and ports (audit H1)", () => {
+  it("rejects IPv4-mapped IPv6 in hex form as the URL parser produces it", async () => {
+    expect(new URL("http://[::ffff:127.0.0.1]/").hostname).toBe("[::ffff:7f00:1]");
+    for (const ip of ["::ffff:7f00:1", "[::ffff:7f00:1]", "::ffff:a9fe:a9fe", "::ffff:0a00:0001", "::ffff:127.0.0.1"]) expect(isPrivateAddress(ip), ip).toBe(true);
+    await expect(assertPublicUrl("http://[::ffff:127.0.0.1]/")).rejects.toThrow(/non-public/);
+    await expect(assertPublicUrl("http://[::ffff:169.254.169.254]/latest/meta-data")).rejects.toThrow(/non-public/);
+    await expect(assertPublicUrl("http://ok.example/", { resolve: async () => ["::ffff:7f00:1"] })).rejects.toThrow(/non-public/);
+  });
+  it("rejects IPv4-compatible, SIIT, NAT64, 6to4 and Teredo forms of private addresses", () => {
+    for (const ip of [
+      "::7f00:1", "::127.0.0.1", "::a00:1", "::", "::1", "0:0:0:0:0:0:0:1",
+      "::ffff:0:7f00:1", // SIIT
+      "64:ff9b::7f00:1", "64:ff9b::10.0.0.1", "64:ff9b::a9fe:a9fe", "64:ff9b:1::1", // NAT64 (well-known and local-use)
+      "2002:7f00:1::", "2002:c0a8:101::1", "2002:a9fe:a9fe::1", // 6to4
+      "2001:0:4136:e378:8000:63bf:3fff:fdd2", "2001::1", // Teredo
+      "fe80::1", "fe80::1%eth0", "fc00::1", "fec0::1", "ff02::1", "100::1", "2001:db8::1", "3fff::1",
+    ]) expect(isPrivateAddress(ip), ip).toBe(true);
+  });
+  it("rejects 0.0.0.0/8, multicast and broadcast IPv4", () => {
+    for (const ip of ["0.0.0.0", "0.1.2.3", "224.0.0.1", "239.255.255.250", "255.255.255.255", "240.0.0.1"]) expect(isPrivateAddress(ip), ip).toBe(true);
+  });
+  it("still accepts public addresses, including NAT64 / 6to4 / mapped forms of public IPv4", () => {
+    for (const ip of ["8.8.8.8", "2606:4700:4700::1111", "[2606:4700:4700::1111]", "::ffff:8.8.8.8", "::ffff:808:808", "64:ff9b::808:808", "2002:808:808::1", "2a00:1450:4001:80b::200e"]) expect(isPrivateAddress(ip), ip).toBe(false);
+  });
+  it("treats garbage as unsafe", () => {
+    for (const ip of ["", "example.com", "1.2.3", "::ffff:999.1.1.1", "1:2:3:4:5:6:7:8:9"]) expect(isPrivateAddress(ip), ip).toBe(true);
+  });
+  it("restricts ports for public URLs, but not under the explicit private-network opt-in", async () => {
+    const resolve = async () => ["93.184.216.34"];
+    for (const ok of ["http://ok.example/", "https://ok.example:443/", "http://ok.example:80/", "http://ok.example:8080/", "https://ok.example:8443/", "http://ok.example:3000/"]) {
+      await expect(assertPublicUrl(ok, { resolve }), ok).resolves.toBeUndefined();
+    }
+    for (const bad of ["http://ok.example:22/", "http://ok.example:25/", "http://ok.example:6379/", "http://ok.example:5432/", "http://ok.example:2375/", "http://ok.example:11211/"]) {
+      await expect(assertPublicUrl(bad, { resolve }), bad).rejects.toThrow(/Port/);
+    }
+    await expect(assertPublicUrl("http://127.0.0.1:6379/", { allowPrivateNetwork: true })).resolves.toBeUndefined();
+  });
+});
+
 describe("secrets", () => {
   const key = "k".repeat(40);
   it("round-trips encrypted credentials and detects tampering", () => {
