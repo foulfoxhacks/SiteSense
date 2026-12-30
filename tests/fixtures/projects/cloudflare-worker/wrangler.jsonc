@@ -1,0 +1,10 @@
+{
+  // A Worker with static assets
+  "name": "fixture-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-12-01",
+  "assets": {
+    "directory": "./public", /* served before the Worker */
+    "run_worker_first": false,
+  },
+}

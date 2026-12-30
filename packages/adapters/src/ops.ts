@@ -8,7 +8,7 @@
 
 export const PATCH_KINDS = [
   "set-title", "set-meta-description", "set-canonical", "set-robots-meta", "add-json-ld",
-  "set-image-alt", "replace-link", "set-robots-txt", "set-sitemap",
+  "set-image-alt", "replace-link", "set-robots-txt", "set-sitemap", "set-redirect", "set-header",
 ] as const;
 export type PatchKind = (typeof PATCH_KINDS)[number];
 
@@ -21,7 +21,21 @@ export type PatchOp =
   | { kind: "set-image-alt"; path: string; src: string; alt: string }
   | { kind: "replace-link"; path: string; from: string; to: string }
   | { kind: "set-robots-txt"; content: string }
-  | { kind: "set-sitemap"; urls: string[] };
+  | { kind: "set-sitemap"; urls: string[] }
+  /** A server-side redirect from one exact path (site configuration, not a page). */
+  | { kind: "set-redirect"; from: string; to: string; status: RedirectStatus }
+  /** A response header for one exact path, or for every path under a prefix ("/blog/*"). */
+  | { kind: "set-header"; source: string; name: HeaderName; value: string };
+
+export const REDIRECT_STATUSES = [301, 302, 307, 308] as const;
+export type RedirectStatus = (typeof REDIRECT_STATUSES)[number];
+
+/**
+ * Response headers SiteSense may set: indexing control and common security headers. Anything else
+ * (cookies, CORS, caching of private data) is refused: a wrong value there breaks sites or leaks data.
+ */
+export const HEADER_NAMES = ["X-Robots-Tag", "Strict-Transport-Security", "X-Content-Type-Options", "Referrer-Policy", "X-Frame-Options", "Permissions-Policy", "Content-Security-Policy"] as const;
+export type HeaderName = (typeof HEADER_NAMES)[number];
 
 export const PATCH_LABELS: Record<PatchKind, string> = {
   "set-title": "Set the page title",
@@ -33,9 +47,11 @@ export const PATCH_LABELS: Record<PatchKind, string> = {
   "replace-link": "Replace a link",
   "set-robots-txt": "Replace robots.txt",
   "set-sitemap": "Replace sitemap.xml",
+  "set-redirect": "Add or change a redirect",
+  "set-header": "Set a response header",
 };
 
-export const LIMITS = { title: 300, description: 1000, alt: 1000, url: 2000, robotsTxt: 64_000, jsonLd: 20_000, sitemapUrls: 50_000, opsPerPlan: 50 } as const;
+export const LIMITS = { title: 300, description: 1000, alt: 1000, url: 2000, robotsTxt: 64_000, jsonLd: 20_000, sitemapUrls: 50_000, opsPerPlan: 50, headerValue: 2000 } as const;
 
 export class OpError extends Error {}
 
@@ -71,6 +87,16 @@ export function linkUrl(v: unknown, name: string, allowRelative = false): string
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new OpError(`${name} must use http or https.`);
   if (u.username || u.password) throw new OpError(`${name} must not contain a user name or password.`);
   return u.toString();
+}
+
+/** "/a/b" (one exact path) or "/a/*" (every path under /a/). The only patterns every host understands alike. */
+export function headerSource(v: unknown): string {
+  const s = text(v, "Header path", LIMITS.url);
+  if (/\s/.test(s)) throw new OpError("Header path must not contain spaces (encode them as %20).");
+  if (s === "/*") return s;
+  if (s.endsWith("/*")) { pagePath(s.slice(0, -1)); return s; }
+  if (s.includes("*")) throw new OpError("Header path may only end in /* (every path under a folder).");
+  return pagePath(s);
 }
 
 /** Robots meta values are comma-separated directives from a known set. */
@@ -110,6 +136,27 @@ export function validateOp(raw: unknown): PatchOp {
       if (o.urls.length > LIMITS.sitemapUrls) throw new OpError(`A sitemap holds at most ${LIMITS.sitemapUrls} URLs.`);
       return { kind: o.kind, urls: [...new Set(o.urls.map((u) => linkUrl(u, "Sitemap URL")))] };
     }
+    case "set-redirect": {
+      const from = pagePath(o.from);
+      if (/\s/.test(from) || (typeof o.to === "string" && /\s/.test(o.to.trim()))) throw new OpError("Redirect paths must not contain spaces (encode them as %20).");
+      if (from === "/") throw new OpError("The home page cannot be redirected by SiteSense.");
+      const to = linkUrl(o.to, "Redirect target", true);
+      if (to === from) throw new OpError("A redirect cannot point to itself.");
+      const status = o.status === undefined ? 301 : Number(o.status);
+      if (!(REDIRECT_STATUSES as readonly number[]).includes(status)) throw new OpError(`Redirect status must be one of ${REDIRECT_STATUSES.join(", ")}.`);
+      return { kind: o.kind, from, to, status: status as RedirectStatus };
+    }
+    case "set-header": {
+      const name = HEADER_NAMES.find((h) => typeof o.name === "string" && h.toLowerCase() === o.name.trim().toLowerCase());
+      if (!name) throw new OpError(`Header must be one of ${HEADER_NAMES.join(", ")}.`);
+      let value = text(o.value, "Header value", LIMITS.headerValue);
+      if (name === "X-Robots-Tag") {
+        const d = value.toLowerCase().split(",").map((x) => x.trim()).filter(Boolean);
+        if (!d.length || !d.every((x) => ROBOTS_DIRECTIVES.test(x))) throw new OpError("X-Robots-Tag must be directives such as noindex or nofollow.");
+        value = d.join(", ");
+      }
+      return { kind: o.kind, source: headerSource(o.source), name, value };
+    }
     default: throw new OpError(`Unknown change type ${String(o.kind).slice(0, 40)}.`);
   }
 }
@@ -134,5 +181,7 @@ export function describeOp(op: PatchOp): string {
     case "replace-link": return `Link ${op.from} → ${op.to} on ${op.path}`;
     case "set-robots-txt": return "Replace robots.txt";
     case "set-sitemap": return `Replace sitemap.xml (${op.urls.length} URLs)`;
+    case "set-redirect": return `Redirect ${op.from} → ${op.to} (${op.status})`;
+    case "set-header": return `Header ${op.name}: ${op.value.slice(0, 80)}${op.value.length > 80 ? "…" : ""} on ${op.source}`;
   }
 }

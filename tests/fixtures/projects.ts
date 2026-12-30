@@ -11,7 +11,9 @@ import { fileURLToPath } from "node:url";
 export const PROJECTS_DIR = fileURLToPath(new URL("./projects/", import.meta.url));
 
 /** Copies a fixture project into a new temporary folder (optionally under `parent`) and returns its path. */
-export async function copyProject(name: "static-site" | "nextjs-app", parent?: string): Promise<string> {
+export type FixtureProject = "static-site" | "nextjs-app" | "nextjs-full" | "astro-site" | "nuxt-app" | "sveltekit-app" | "express-app" | "cloudflare-pages" | "cloudflare-worker";
+
+export async function copyProject(name: FixtureProject, parent?: string): Promise<string> {
   const dir = await mkdtemp(join(parent ?? tmpdir(), `ss-${name}-`));
   await cp(join(PROJECTS_DIR, name), dir, { recursive: true });
   return dir;

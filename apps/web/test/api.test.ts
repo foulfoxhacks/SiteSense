@@ -23,6 +23,7 @@ const openapi = await import("@/app/api/v1/openapi.json/route");
 const remediations = await import("@/app/api/v1/remediations/route");
 const remediation = await import("@/app/api/v1/remediations/[id]/route");
 const plugins = await import("@/app/api/v1/plugins/route");
+const adapters = await import("@/app/api/v1/adapters/route");
 
 const BASE = "http://sitesense.test/api/v1";
 const req = (path: string, key?: string, init: RequestInit = {}) =>
@@ -133,6 +134,19 @@ describe("query parameters", () => {
   });
 });
 
+describe("adapter capability matrix", () => {
+  it("lists every adapter and operation with a level and a reason", async () => {
+    const res = await adapters.GET(req("/adapters", A.key));
+    expect(res.status).toBe(200);
+    const body = await res.json() as { data: Array<{ kind: string; capabilities: Record<string, { level: string; note: string }> }>; operations: Array<{ kind: string }> };
+    expect(body.data.map((r) => r.kind)).toEqual(expect.arrayContaining(["static", "nextjs", "astro", "nuxt", "sveltekit", "express", "cloudflare", "wordpress"]));
+    expect(body.operations.map((o) => o.kind)).toContain("set-redirect");
+    for (const r of body.data) for (const o of body.operations) expect(["supported", "partial", "unsupported"]).toContain(r.capabilities[o.kind]!.level);
+    expect(body.data.find((r) => r.kind === "cloudflare")!.capabilities["set-header"]!.level).toBe("supported");
+    expect((await adapters.GET(req("/adapters"))).status).toBe(401);
+  });
+});
+
 describe("plugins", () => {
   it("lists every process's plugin reports to keys with integration.manage, without server paths", async () => {
     await repo.reportPluginStatus(h.db, "worker-a", [
@@ -166,6 +180,7 @@ describe("OpenAPI document", () => {
     "POST /remediations": (r) => remediations.POST(new Request(r.url, { method: "POST", headers: r.headers, body: JSON.stringify({ websiteId: A.site.id, ops: [] }) })),
     "GET /remediations/{id}": (r) => remediation.GET(r, params(A.site.id)),
     "GET /plugins": (r) => plugins.GET(r),
+    "GET /adapters": (r) => adapters.GET(r),
   };
 
   it("documents exactly the routes that exist on disk", async () => {
