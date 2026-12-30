@@ -1,0 +1,85 @@
+# Audit fixes (branch `audit-fixes`, from 75c2c54)
+
+One commit per finding. Each fix has a regression test and a mutation check: the fix was reverted (or
+replaced by the old behaviour), the new test was run and seen to fail, and the fix was restored.
+"Verification level" says how far the fix was exercised: **unit** (functions), **integration** (real
+sockets / database / HTTP handler in-process), **not run** (documentation or deployment files that no
+test executes).
+
+Full suite: `pnpm typecheck` and `pnpm test` after every fix. On this Windows machine, with other
+sessions running their suites at the same time, the CLI child-process tests (`tests/users-cli.test.ts`,
+`tests/plugins-cli.test.ts`, `tests/worker-entry.test.ts`) sometimes exceed their timeouts; they were
+re-run on their own when that happened and passed (users-cli alone takes ~76 s). Runs used
+`--maxWorkers=6` to reduce that contention.
+
+## H1. SSRF guard missed IPv6 encodings of private IPv4; no port policy
+
+- **Finding (confirmed):** `new URL("http://[::ffff:127.0.0.1]/").hostname` is `[::ffff:7f00:1]`; the
+  regex only knew the dotted form, so the guard let it through. IPv4-compatible (`::7f00:1`), NAT64 with
+  private v4, 6to4 (`2002:7f00:1::`), Teredo were also accepted. The docstring promised a
+  "standard-looking port" but no port was checked.
+- **Fix:** `packages/core/src/url.ts`. IPv6 literals are expanded to their eight groups (brackets and
+  zone ids stripped). Embedded IPv4 (mapped `::ffff:0:0/96`, SIIT `::ffff:0:0:0/96`, NAT64
+  `64:ff9b::/96`, 6to4 `2002::/16`) is judged by a `net.BlockList` of non-public IPv4 ranges (which
+  includes `0.0.0.0/8`, multicast and `240/4` with broadcast). `::/96` (unspecified, loopback,
+  IPv4-compatible), anything outside `2000::/3`, `2001::/23` (Teredo, benchmarking, ORCHID) and the
+  documentation ranges are non-public. Port policy (`isAllowedPort`): scheme default, 80, 443, or any
+  port >= 1024 except well-known database / orchestration / cache ports (Docker 2375/2376, etcd, MySQL,
+  PostgreSQL, CouchDB, Redis, Kubernetes API/kubelet, Consul, Elasticsearch, memcached, MongoDB).
+  Privileged ports (22, 25, ...) are refused. The check runs after the address check (so a private
+  target still reports "non-public address") and is skipped under the explicit private-network opt-in,
+  which is how the local fixture servers on high ports keep working.
+- **Tests:** `packages/core/test/url.test.ts` › "SSRF guard: IPv6 encodings and ports (audit H1)" (6 tests).
+- **Mutation:** original `url.ts` restored → 4 of the 6 new tests fail; fix restored → pass.
+- **Verification:** unit.
+
+## H2. DNS rebinding between the check and the connection
+
+- **Finding (confirmed):** `safeFetch` called `assertPublicUrl` (resolves) and then `fetch()` (resolves
+  again).
+- **Fix:** `safeFetch` gives every hop its own undici `Agent` whose `connect.lookup` (`pinnedLookup`)
+  answers only with the addresses that passed the check; DNS is not consulted again. SNI, certificate
+  checks and the Host header still use the URL's host name. The Agent is closed gracefully after the
+  response body is read. Same approach as SMTP (`resolvePublicHost` → connect to that address). Adds
+  `undici@7.30.5` (already in the lockfile) to `@sitesense/core`; undici's own `fetch` is used with it
+  so dispatcher and fetch versions match.
+- **Tests:** `packages/core/test/url.test.ts` › "safeFetch connects only to the checked address (audit
+  H2: DNS rebinding)": a rebinding resolver whose first answer per name is 127.0.0.1 (a real local
+  server) and every later answer 10.255.255.1, on `.invalid` names the system resolver can never
+  answer: the request and its redirect hop arrive, the resolver is called exactly once per hop, Host
+  headers are the names. Plus `pinnedLookup` unit test and "private first, public later" refusal.
+- **Mutation:** plain `fetch` without the pinned dispatcher → the rebinding test fails (the second
+  resolution / system DNS is used); restored → pass.
+- **Verification:** integration (real HTTP server, real sockets). Not exercised against a real
+  rebinding DNS server or over TLS.
+
+## H3. Silent PGlite fallback in production; env-file parsing
+
+- **Finding (confirmed):** `defaultDatabaseUrl()` fell back to PGlite whenever `DATABASE_URL` was unset,
+  including in production. The CLI's `.env` reader was a regex (no single quotes, no `export `), and the
+  systemd README told people to `set -a; . sitesense.env`, which breaks on `&` in Neon URLs.
+- **Fix:**
+  - `packages/database/src/client.ts`: `defaultDatabaseUrl(env)` throws `DatabaseConfigError` when
+    `NODE_ENV=production`, `DATABASE_URL` is unset or blank and `SITESENSE_EMBEDDED_DB` is not `1`.
+  - `packages/cli/src/env-file.ts` (new): `--env-file <path>` / `SITESENSE_ENV_FILE` / `./.env`, parsed
+    with Node's `util.parseEnv` after stripping `export `; an explicit missing file is an error; set
+    variables win. `bin.ts` uses it for every command; `init` and `secrets rotate --write-env` write to
+    the active file.
+  - `init` writes `SITESENSE_EMBEDDED_DB=1` when it sets up the embedded database (no `DATABASE_URL`),
+    so the default single-machine install keeps working under `next start`. Existing embedded installs
+    must add that line once (documented in install.md).
+  - `sitesense start` checks the rule up front (clear error instead of a restart loop); `doctor`
+    reports a database-URL failure and warns when PGlite is used with `NODE_ENV=production`.
+  - `infrastructure/systemd/README.md`: env template gains `SITESENSE_PUBLIC_URL` and an explicit
+    database choice (`DATABASE_URL` or `SITESENSE_EMBEDDED_DB=1`); file is `root:sitesense 0640` (the
+    old `0600` root-owned file was unreadable to the `sitesense` user the README ran `init` as); CLI
+    commands use `--env-file`; warning about `set -a; .`.
+  - Docker: the image sets `NODE_ENV=production`; compose always sets `DATABASE_URL`, so compose is
+    unaffected. Single-container embedded use needs `-e SITESENSE_EMBEDDED_DB=1` (noted in
+    `entrypoint.sh`). CI's Docker smoke scripts open `memory://` explicitly and CI's `next start` step
+    sets `DATABASE_URL`: unaffected.
+- **Tests:** `tests/env-config.test.ts` (5 tests).
+- **Mutation:** guard disabled → "refuses a missing DATABASE_URL in production…" fails; old regex
+  parser → "parses quotes, export, comments and & in URLs like dotenv" fails; restored → pass.
+- **Verification:** unit for the guard and parser. The systemd README, Docker notes and the CLI wiring
+  (`--env-file` through `main`) are not run by a test.

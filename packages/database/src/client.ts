@@ -52,8 +52,21 @@ function acquireLock(dir: string): () => void {
   };
 }
 
-export function defaultDatabaseUrl(): string {
-  return process.env.DATABASE_URL ?? `pglite://${resolve(process.env.SITESENSE_DATA_DIR ?? ".sitesense-data", "db")}`;
+export class DatabaseConfigError extends Error {}
+
+/**
+ * DATABASE_URL, else the embedded database in SITESENSE_DATA_DIR. In production (NODE_ENV=production,
+ * which `next start` sets) a missing DATABASE_URL is refused unless SITESENSE_EMBEDDED_DB=1 says the
+ * embedded database is intended: an env file that failed to load must not silently start an empty
+ * embedded database next to the real one.
+ */
+export function defaultDatabaseUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const url = env.DATABASE_URL?.trim();
+  if (url) return url;
+  if (env.NODE_ENV === "production" && env.SITESENSE_EMBEDDED_DB !== "1") {
+    throw new DatabaseConfigError("DATABASE_URL is not set. In production SiteSense does not fall back to the embedded database on its own: set DATABASE_URL (postgres://...), or set SITESENSE_EMBEDDED_DB=1 to use the embedded database in SITESENSE_DATA_DIR on purpose.");
+  }
+  return `pglite://${resolve(env.SITESENSE_DATA_DIR ?? ".sitesense-data", "db")}`;
 }
 
 /**

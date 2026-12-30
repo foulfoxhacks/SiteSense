@@ -15,18 +15,26 @@ sudo chown -R sitesense:sitesense /opt/sitesense/apps/web/.next
 sudo tee /etc/sitesense/sitesense.env >/dev/null <<'ENV'
 SITESENSE_DATA_DIR=/var/lib/sitesense
 SITESENSE_SECRET_KEY=<generate: openssl rand -base64 32>
+SITESENSE_PUBLIC_URL=https://sitesense.example.com
 PORT=3000
-# For PostgreSQL (recommended for more than one worker):
+# Choose one database. PostgreSQL (recommended; needed for separate workers). Paste the URL as given,
+# with no quotes needed even when it contains & (Neon: ?sslmode=require&channel_binding=require):
 # DATABASE_URL=postgres://sitesense:<password>@127.0.0.1:5432/sitesense
+# Or the embedded database in SITESENSE_DATA_DIR. Without one of the two, SiteSense refuses to start
+# (it does not fall back to an empty embedded database when DATABASE_URL is missing):
+SITESENSE_EMBEDDED_DB=1
 ENV
-sudo chmod 600 /etc/sitesense/sitesense.env
+# systemd reads the file as root; the sitesense user only needs to read it for CLI commands.
+sudo chown root:sitesense /etc/sitesense/sitesense.env && sudo chmod 640 /etc/sitesense/sitesense.env
 
-sudo -u sitesense --preserve-env=PATH sh -c 'set -a; . /etc/sitesense/sitesense.env; node --import tsx packages/cli/src/bin.ts init'
+sudo -u sitesense --preserve-env=PATH node --import tsx packages/cli/src/bin.ts --env-file /etc/sitesense/sitesense.env init
 sudo cp infrastructure/systemd/sitesense.service infrastructure/systemd/sitesense-worker@.service /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl enable --now sitesense
 # Optional extra workers (PostgreSQL only); instances 1 to 9 get liveness ports 9461 to 9469:
 sudo systemctl enable --now sitesense-worker@1
 ```
+
+Run other CLI commands the same way: `sudo -u sitesense node --import tsx packages/cli/src/bin.ts --env-file /etc/sitesense/sitesense.env doctor`. Do not load the file with `set -a; . sitesense.env`: the shell treats `&` in an unquoted URL (Neon's `?sslmode=require&channel_binding=require`) as "run in background" and silently drops the rest of the line. `--env-file` (or `SITESENSE_ENV_FILE`) parses the file like systemd and dotenv do.
 
 After editing a unit, run `infrastructure/systemd/verify.sh` (read-only; add `--node /usr/bin/true` on a machine without Node.js).
 

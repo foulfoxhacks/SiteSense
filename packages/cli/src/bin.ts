@@ -13,6 +13,7 @@ import * as repo from "@sitesense/database";
 import { authConfigFromEnv, deriveAuthSecret } from "@sitesense/auth";
 import { approve, propose, runOnce, scoreFinding, TERMINAL } from "@sitesense/autopilot";
 import { toCsv } from "./csv";
+import { envFilePath, loadEnvFileInto } from "./env-file";
 import { startStdioServer } from "@sitesense/mcp";
 import { ensurePluginsLoaded, generateSigningKey, hashPluginFiles, isolationSupport, loadPlugins, loadPolicy, readManifest, SIGNATURE_FILE, signPlugin, treeHash, unloadPlugins, verifyPlugin } from "@sitesense/plugins";
 
@@ -56,14 +57,8 @@ const die = (msg: string, code = 1): never => {
   process.exit(code);
 };
 
-function loadEnvFile() {
-  const f = resolve(".env");
-  if (!existsSync(f)) return;
-  for (const line of readFileSync(f, "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
-    if (m && process.env[m[1]!] === undefined) process.env[m[1]!] = m[2]!.replace(/^"(.*)"$/, "$1");
-  }
-}
+/** The env file this run reads (and that `init` and `secrets rotate --write-env` write to). */
+let envFile = resolve(".env");
 
 async function withDb<T>(fn: (h: repo.DbHandle) => Promise<T>): Promise<T> {
   let h: repo.DbHandle;
@@ -97,9 +92,16 @@ async function cmdInit(flags: Flags) {
   mkdirSync(dataDir, { recursive: true });
   if (!process.env.SITESENSE_SECRET_KEY) {
     const key = randomToken(32);
-    appendFileSync(".env", `${existsSync(".env") ? "\n" : ""}SITESENSE_SECRET_KEY=${key}\n`);
+    appendFileSync(envFile, `${existsSync(envFile) ? "\n" : ""}SITESENSE_SECRET_KEY=${key}\n`);
     process.env.SITESENSE_SECRET_KEY = key;
-    out("Generated SITESENSE_SECRET_KEY in .env (back it up: encrypted credentials cannot be recovered without it).");
+    out(`Generated SITESENSE_SECRET_KEY in ${envFile} (back it up: encrypted credentials cannot be recovered without it).`);
+  }
+  if (!process.env.DATABASE_URL?.trim() && process.env.SITESENSE_EMBEDDED_DB !== "1") {
+    // Record the choice of the embedded database, so `sitesense start` (production mode) accepts a
+    // missing DATABASE_URL on this install and nowhere else.
+    appendFileSync(envFile, `${existsSync(envFile) ? "\n" : ""}SITESENSE_EMBEDDED_DB=1\n`);
+    process.env.SITESENSE_EMBEDDED_DB = "1";
+    out(`No DATABASE_URL: using the embedded database in ${resolve(process.env.SITESENSE_DATA_DIR ?? ".sitesense-data", "db")} (SITESENSE_EMBEDDED_DB=1 written to ${envFile}).`);
   }
   const h = await repo.openDatabase().catch((e: Error) => die(e.message));
   try {
@@ -160,14 +162,21 @@ async function cmdDoctor() {
   } catch (e) {
     check(false, "Sign-in configuration", (e as Error).message);
   }
-  const url = repo.defaultDatabaseUrl();
-  check(true, "Database URL", url.replace(/\/\/[^@]*@/, "//***@"));
+  let url: string;
   try {
+    url = repo.defaultDatabaseUrl();
+  } catch (e) {
+    url = "";
+    check(false, "Database URL", (e as Error).message);
+  }
+  if (url) check(true, "Database URL", url.replace(/\/\/[^@]*@/, "//***@"));
+  if (url) try {
     const h = await repo.openDatabase(url);
     try {
       const t0 = Date.now();
       await repo.ping(h.db);
       check(true, "Database reachable", `${Date.now() - t0} ms (${h.driver})`);
+      if (h.driver === "pglite" && process.env.NODE_ENV === "production") out("WARN  The embedded database (PGlite) is in use in production: one process only, no separate workers, no replication. Use PostgreSQL (DATABASE_URL=postgres://...) unless this is intended.");
       const pending = await repo.pendingMigrations(h.db);
       check(pending.length === 0, "Migrations applied", pending.length ? `${pending.length} pending` : "up to date");
       check((await repo.userCount(h.db)) > 0, "Administrator exists");
@@ -454,7 +463,7 @@ async function cmdSecrets(args: string[], flags: Flags) {
     if (dryRun) return out(`Dry run: ${what} decrypt with the current key. Nothing was changed.`);
     out(`Re-encrypted ${what} with the new key.`);
     if (flags["write-env"]) {
-      const f = resolve(".env");
+      const f = envFile;
       const lines = existsSync(f) ? readFileSync(f, "utf8").split(/\r?\n/) : [];
       const i = lines.findIndex((l) => /^\s*SITESENSE_SECRET_KEY\s*=/.test(l));
       if (i >= 0) lines[i] = `SITESENSE_SECRET_KEY=${newKey}`; else lines.push(`SITESENSE_SECRET_KEY=${newKey}`);
@@ -547,6 +556,14 @@ async function cmdRestore(args: string[], flags: Flags) {
 }
 
 async function cmdStart(flags: Flags) {
+  // The web app runs with NODE_ENV=production (next start): fail here, clearly, rather than in a restart loop.
+  if (!flags.dev) {
+    try {
+      repo.defaultDatabaseUrl({ ...process.env, NODE_ENV: "production" });
+    } catch (e) {
+      return die((e as Error).message);
+    }
+  }
   const root = resolve(import.meta.dirname, "../../..");
   const child = spawn(process.execPath, ["--import", "tsx", resolve(root, "apps/recovery/src/index.ts")], { stdio: "inherit", env: { ...process.env, SITESENSE_WEB_MODE: flags.dev ? "dev" : "start" } });
   const stop = () => child.kill("SIGTERM");
@@ -573,14 +590,20 @@ async function cmdMcp() {
 }
 
 async function main() {
-  loadEnvFile();
   const { cmd, args, flags } = parseArgs(process.argv.slice(2));
+  try {
+    const file = envFilePath(flags["env-file"], process.env);
+    envFile = file.path;
+    loadEnvFileInto(file);
+  } catch (e) {
+    return die((e as Error).message);
+  }
   if (flags.help || cmd === "help") {
     const topic = cmd === "help" ? args[0] : cmd;
     if (topic && HELP[topic]) return out(HELP[topic]);
     out("SiteSense by FoulFoxHacks - Observe. Discover. Adapt. Repair. Grow.\n\nUsage: sitesense <command> [options]\n");
     for (const [k, v] of Object.entries(HELP)) out(`  ${k.padEnd(9)} ${v.split("\n")[1]?.trim()}`);
-    return out("\nRun `sitesense help <command>` for details.");
+    return out("\nGlobal option: --env-file <path> (or SITESENSE_ENV_FILE) reads variables from that file instead of ./.env; variables already set win.\nRun `sitesense help <command>` for details.");
   }
   switch (cmd) {
     case "init": return cmdInit(flags);

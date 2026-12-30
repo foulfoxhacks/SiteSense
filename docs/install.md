@@ -17,7 +17,7 @@ pnpm sitesense start
 `init` does the following:
 
 1. Creates the data directory (`SITESENSE_DATA_DIR`, default `./.sitesense-data`).
-2. If `SITESENSE_SECRET_KEY` is not set, generates one and appends it to `.env`. Back this key up: encrypted integration credentials cannot be recovered without it.
+2. If `SITESENSE_SECRET_KEY` is not set, generates one and appends it to `.env`. Back this key up: encrypted integration credentials cannot be recovered without it. If `DATABASE_URL` is not set, appends `SITESENSE_EMBEDDED_DB=1`, which records that this install uses the embedded database (in production mode SiteSense otherwise refuses to start without `DATABASE_URL`; existing embedded installs add that line once).
 3. Applies migrations.
 4. Creates the first administrator and workspace, and optionally a website.
 
