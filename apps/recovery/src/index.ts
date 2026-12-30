@@ -5,6 +5,7 @@
  */
 import { resolve } from "node:path";
 import { existsSync } from "node:fs";
+import { createHmac } from "node:crypto";
 import { Supervisor, type ManagedProcess } from "./supervisor";
 import { webModeFor } from "./web-mode";
 
@@ -27,6 +28,10 @@ const processes: ManagedProcess[] = [{
   cwd: resolve(root, "apps/web"),
   env: { SITESENSE_DATA_DIR: dataDir, SITESENSE_EMBEDDED_WORKER: usingPostgres ? "0" : "1" },
   healthUrl: `http://127.0.0.1:${port}/api/health`,
+  // Same derivation as apps/web/lib/health.ts: the web app then includes check details for incidents.
+  healthHeaders: (process.env.SITESENSE_SECRET_KEY ?? "").length >= 32
+    ? { "x-sitesense-health-token": createHmac("sha256", process.env.SITESENSE_SECRET_KEY!).update("sitesense-health-probe").digest("base64url") }
+    : undefined,
 }];
 if (usingPostgres) {
   processes.push({ name: "worker", command: process.execPath, args: ["--import", "tsx", resolve(root, "apps/worker/src/index.ts")], cwd: root, env: { SITESENSE_DATA_DIR: dataDir } });

@@ -232,3 +232,23 @@ re-run on their own when that happened and passed (users-cli alone takes ~76 s).
   `bin.ts` writes env files only through the helpers.
 - **Mutation:** helper without chmod/mode + original `bin.ts` → 2 tests fail; restored → pass.
 - **Verification:** unit (fs calls). Real-mode check not run here (Windows); CI runs it on Linux.
+
+## Low: `/api/health` details, `docs/security.md`, `robots.txt`
+
+- **/api/health** (confirmed: returned database driver/latency, queue and worker counts and error text
+  to anyone). Now anyone gets `{ ok }` with 200/503 (Docker, CI and uptime checks only use the status).
+  Details go to signed-in users and to the recovery supervisor, which sends
+  `x-sitesense-health-token` = HMAC-SHA256(SITESENSE_SECRET_KEY, "sitesense-health-probe")
+  (`apps/web/lib/health.ts`, `apps/recovery/src/index.ts`, new `healthHeaders` on `ManagedProcess`).
+  A loopback check was not used: in a Next.js route the only signals are headers, which a client can
+  forge when there is no reverse proxy. The supervisor only needs `ok`, so it keeps working even
+  without a secret key. Test: `apps/web/test/health.test.ts` (3). Mutation: always returning `checks`
+  → "answers anyone with only { ok }" fails; restored → pass. Verification: integration (route
+  handler on PGlite).
+- **docs/security.md** "No operation changes a website" was false: remediation applies edits to
+  connected websites and Publish posts to connected accounts. Rewritten, including that an
+  owner/admin policy rule can let remediations apply without review and the daily budget starts at 0.
+  (The SSRF paragraph was corrected in the M4 commit.) No test (documentation).
+- **robots.txt**: `apps/web/app/robots.ts` serves `User-agent: * / Disallow: /`. Test:
+  `apps/web/test/robots.test.ts`. Mutation: `disallow: ""` → fails; restored → pass. Verification:
+  unit (metadata route function); not checked through a running Next.js server.

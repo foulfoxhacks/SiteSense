@@ -1,11 +1,18 @@
 import { NextResponse } from "next/server";
 import * as repo from "@sitesense/database";
 import { getDb } from "@/lib/db";
+import { getSession } from "@/lib/auth";
+import { isHealthProbe } from "@/lib/health";
 
 export const dynamic = "force-dynamic";
 
-/** Liveness/readiness for the recovery supervisor. Reveals no tenant data. */
-export async function GET() {
+/**
+ * Liveness/readiness. Anyone gets `{ ok }` and the status code (enough for load balancers, Docker and
+ * uptime checks). The details (database driver and latency, queue and worker counts, error text) go
+ * only to the recovery supervisor (it sends a token derived from SITESENSE_SECRET_KEY) and to signed-in
+ * users. A header-based "loopback" check was not used: without a reverse proxy a client can forge it.
+ */
+export async function GET(req: Request) {
   const checks: Record<string, unknown> = {};
   let ok = true;
   try {
@@ -29,5 +36,6 @@ export async function GET() {
     checks.worker = { ok: workerOk, lastBeatAgoMs: age };
     ok &&= workerOk;
   }
-  return NextResponse.json({ ok, checks }, { status: ok ? 200 : 503 });
+  const detailed = isHealthProbe(req.headers) || !!(await getSession().catch(() => null));
+  return NextResponse.json(detailed ? { ok, checks } : { ok }, { status: ok ? 200 : 503, headers: { "cache-control": "no-store" } });
 }

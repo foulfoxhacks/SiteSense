@@ -25,6 +25,8 @@ export interface ManagedProcess {
   cwd?: string;
   /** HTTP endpoint that must return 2xx with JSON {ok:true}. */
   healthUrl?: string;
+  /** Extra headers for the health probe (the web app's probe token, so it answers with details). */
+  healthHeaders?: Record<string, string>;
 }
 
 export interface SupervisorOptions {
@@ -225,7 +227,7 @@ export class Supervisor {
     let ok = false;
     let detail = "";
     try {
-      const res = await (this.o.fetchImpl ?? fetch)(st.def.healthUrl, { signal: AbortSignal.timeout(this.o.probeTimeoutMs) });
+      const res = await (this.o.fetchImpl ?? fetch)(st.def.healthUrl, { headers: st.def.healthHeaders, signal: AbortSignal.timeout(this.o.probeTimeoutMs) });
       const body = (await res.json().catch(() => ({}))) as { ok?: boolean; checks?: unknown };
       ok = res.ok && body.ok === true;
       detail = `HTTP ${res.status} ${JSON.stringify(body.checks ?? body).slice(0, 300)}`;
