@@ -38,6 +38,8 @@ export interface CrawlOptions {
   perHostDelayMs?: number;
   userAgent?: string;
   allowPrivateNetwork?: boolean;
+  /** The target was set by the operator, not a workspace user (e.g. a Digital Twin preview on loopback): private addresses are allowed without the instance switch. */
+  operatorConfigured?: boolean;
   checkExternalLinks?: boolean;
   maxExternalChecks?: number;
   retries?: number;
@@ -173,7 +175,7 @@ export async function crawl(opts: CrawlOptions): Promise<CrawlResult> {
   const maxPages = opts.maxPages ?? 500;
   const maxDepth = opts.maxDepth ?? 10;
   const retries = Math.min(opts.retries ?? 2, 5);
-  const safety = { allowPrivateNetwork: opts.allowPrivateNetwork, fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? 15000 };
+  const safety = { allowPrivateNetwork: opts.allowPrivateNetwork, operatorConfigured: opts.operatorConfigured, fetchImpl: opts.fetchImpl, timeoutMs: opts.timeoutMs ?? 15000 };
   const baseHeaders = { "user-agent": ua, accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.5" };
 
   // robots.txt — a fetch failure (5xx/network) means "assume disallow all" per RFC 9309; 4xx means allow all.

@@ -288,6 +288,19 @@ describe("WordPress adapter (local mock of the REST API)", () => {
     expect(() => wordpressSiteUrl("https://u:p@example.com", false)).toThrow(/user name/);
   });
 
+  it("sends Application Passwords over http only when the instance allows private networks (audit M4)", () => {
+    const saved = process.env.SITESENSE_ALLOW_PRIVATE_NETWORK;
+    try {
+      delete process.env.SITESENSE_ALLOW_PRIVATE_NETWORK;
+      expect(() => wordpressSiteUrl("http://10.0.0.5", true)).toThrow(/https/);
+      process.env.SITESENSE_ALLOW_PRIVATE_NETWORK = "1";
+      expect(wordpressSiteUrl("http://10.0.0.5", true)).toBe("http://10.0.0.5");
+    } finally {
+      if (saved === undefined) delete process.env.SITESENSE_ALLOW_PRIVATE_NETWORK;
+      else process.env.SITESENSE_ALLOW_PRIVATE_NETWORK = saved;
+    }
+  });
+
   it("detects the site, the user's rights and the SEO plugin; refuses wrong credentials and private addresses", async () => {
     const d = await new WordPressAdapter(target()).detect();
     expect(d).toMatchObject({ ok: true, kind: "wordpress" });

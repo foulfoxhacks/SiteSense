@@ -17,7 +17,7 @@
  * (the credentials would go with them).
  */
 import * as cheerio from "cheerio";
-import { safeFetch, UnsafeUrlError } from "@sitesense/core";
+import { privateNetworkAllowed, safeFetch, UnsafeUrlError } from "@sitesense/core";
 import { AdapterError, byPath, type Detection, type Edit, type PageState, type Plan, type Refusal, type SiteAdapter } from "./contract";
 import { partial, splitByCapability, supportsOf, unsupported, type CapabilityMatrix } from "./capabilities";
 import { replaceLink, setImageAlt } from "./html-edit";
@@ -47,14 +47,14 @@ export class WordPressError extends AdapterError {
   }
 }
 
-/** Normalizes the site address: https (http only for private networks), no credentials, query or fragment; a sub-folder install keeps its path. */
+/** Normalizes the site address: https (http only for private networks the instance allows, SITESENSE_ALLOW_PRIVATE_NETWORK=1), no credentials, query or fragment; a sub-folder install keeps its path. */
 export function wordpressSiteUrl(input: string, allowPrivateNetwork: boolean) {
   let s = input.trim();
   if (!/^[a-z]+:\/\//i.test(s)) s = `https://${s}`;
   let u: URL;
   try { u = new URL(s); } catch { throw new WordPressError("Enter the site address, such as example.com.", null, "invalid"); }
   if (u.username || u.password || u.search || u.hash) throw new WordPressError("Enter only the site address, without a user name, query or #.", null, "invalid");
-  if (u.protocol !== "https:" && !(allowPrivateNetwork && u.protocol === "http:")) throw new WordPressError("The site must use https: Application Passwords are only sent over https.", null, "invalid");
+  if (u.protocol !== "https:" && !(privateNetworkAllowed({ allowPrivateNetwork }) && u.protocol === "http:")) throw new WordPressError("The site must use https: Application Passwords are only sent over https.", null, "invalid");
   return `${u.origin}${u.pathname.replace(/\/+$/, "").replace(/\/wp-json$/, "")}`;
 }
 
