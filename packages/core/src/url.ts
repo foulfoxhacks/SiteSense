@@ -177,9 +177,32 @@ export class UnsafeUrlError extends Error {
   }
 }
 
+/**
+ * The instance switch for private-network targets. A per-object opt-in ("allow private network" on a
+ * website, competitor, webhook, email or Mastodon connection, which any workspace administrator can
+ * tick) takes effect only when the operator sets SITESENSE_ALLOW_PRIVATE_NETWORK=1 in the server's
+ * environment. Off by default, and enforced here in the guard, so no caller can skip it.
+ */
+export function instanceAllowsPrivateNetwork(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.SITESENSE_ALLOW_PRIVATE_NETWORK === "1";
+}
+
+/** Whether these options really allow private targets: the opt-in AND (the instance switch OR operator configuration). */
+export function privateNetworkAllowed(opts: Pick<UrlSafetyOptions, "allowPrivateNetwork" | "operatorConfigured">): boolean {
+  return opts.allowPrivateNetwork === true && (opts.operatorConfigured === true || instanceAllowsPrivateNetwork());
+}
+
 export interface UrlSafetyOptions {
-  /** Explicit opt-in to crawl private/loopback hosts (local development only). */
+  /**
+   * Opt-in to private/loopback hosts (local development). Takes effect only when the instance allows
+   * it (SITESENSE_ALLOW_PRIVATE_NETWORK=1) or for operatorConfigured targets.
+   */
   allowPrivateNetwork?: boolean;
+  /**
+   * The target comes from the operator's own configuration (environment variables, code), not from a
+   * workspace: the instance switch does not apply to its allowPrivateNetwork.
+   */
+  operatorConfigured?: boolean;
   /** Injectable resolver for tests. */
   resolve?: (host: string) => Promise<string[]>;
 }
@@ -206,7 +229,7 @@ async function checkedAddresses(url: string, opts: UrlSafetyOptions): Promise<st
   if (u.protocol !== "http:" && u.protocol !== "https:") throw new UnsafeUrlError(`Scheme ${u.protocol} not allowed`, url);
   if (u.username || u.password) throw new UnsafeUrlError("Credentials in URL are not allowed", url);
   const addresses = await resolvePublicHost(u.hostname, opts, url);
-  if (!opts.allowPrivateNetwork && !isAllowedPort(u)) throw new UnsafeUrlError(`Port ${u.port} not allowed`, url);
+  if (!privateNetworkAllowed(opts) && !isAllowedPort(u)) throw new UnsafeUrlError(`Port ${u.port} not allowed`, url);
   return addresses;
 }
 
@@ -221,7 +244,7 @@ export async function resolvePublicHost(hostname: string, opts: UrlSafetyOptions
   const resolveAll = () => (isIP(host) ? Promise.resolve([host]) : (opts.resolve ?? defaultResolve)(host)).catch(() => {
     throw new UnsafeUrlError(`DNS resolution failed for ${host}`, label);
   });
-  if (opts.allowPrivateNetwork) return resolveAll();
+  if (privateNetworkAllowed(opts)) return resolveAll();
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal") || host.endsWith(".local")) {
     throw new UnsafeUrlError(`Host ${host} is a local name`, label);
   }
@@ -290,8 +313,12 @@ export async function safeFetch(url: string, opts: SafeFetchOptions = {}): Promi
   const hops: SafeFetchHop[] = [];
   const seen = new Set<string>();
   let current = url;
+  // A transport supplied by the caller (fetchImpl) is code, not workspace configuration: today only the
+  // preview twin's confinedFetch (packages/adapters/src/twin.ts), which can reach nothing but SiteSense's
+  // own local preview server. Its private-network opt-in is therefore not subject to the instance switch.
+  const safety: SafeFetchOptions = opts.fetchImpl && opts.operatorConfigured === undefined ? { ...opts, operatorConfigured: true } : opts;
   for (let i = 0; ; i++) {
-    const addresses = await checkedAddresses(current, opts);
+    const addresses = await checkedAddresses(current, safety);
     const dispatcher = new Agent({ connect: { lookup: pinnedLookup(addresses) as never }, keepAliveTimeout: 1_000, keepAliveMaxTimeout: 1_000 });
     let res: Response;
     try {

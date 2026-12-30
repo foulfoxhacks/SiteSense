@@ -69,7 +69,7 @@ export function createSmtpMailer(opts: { env?: NodeJS.ProcessEnv; tlsCa?: string
       // not apply: no workspace can change this address.
       await smtpSend({
         host: c.host, port: c.port, security: c.security, username: c.username, password: c.password,
-        allowPrivateNetwork: true, tls: opts.tlsCa ? { ca: opts.tlsCa } : undefined,
+        allowPrivateNetwork: true, operatorConfigured: true, tls: opts.tlsCa ? { ca: opts.tlsCa } : undefined,
       }, { from: c.from, fromName: "SiteSense", to: [user.email], subject: mail.subject, text: mail.text, headers: { "X-SiteSense-Event": "auth.email" } });
       return true;
     },

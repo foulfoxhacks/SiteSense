@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { approvePost, cancelPost, createPost, editPost, rejectPost, submitPost, type Person } from "@sitesense/autopilot";
 import { connectProvider, revokeConnection, setConnectionEnabled } from "@sitesense/integrations";
 import { db } from "@/lib/db";
+import { privateOptInRefusal } from "@/lib/private-network";
 import { requirePermission, requireSession } from "@/lib/auth";
 import type { FormState } from "../actions";
 
@@ -113,6 +114,7 @@ async function integrationContext() {
 export async function connectMastodonAction(_: FormState, fd: FormData): Promise<FormState> {
   try {
     const ctx = await integrationContext();
+    { const refusal = privateOptInRefusal(fd.get("allowPrivate") === "on"); if (refusal) return { error: refusal }; }
     const r = await connectProvider(ctx, "mastodon", { label: fd.get("label") ?? "", instance: fd.get("instance") ?? "", token: fd.get("token") ?? "", allowPrivateNetwork: fd.get("allowPrivate") === "on" });
     if (!r.ok) return { error: Object.values(r.errors).join(" ") };
     refresh();

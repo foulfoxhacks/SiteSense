@@ -16,6 +16,9 @@ import * as repo from "@sitesense/database";
 import { propose, runOnce } from "@sitesense/autopilot";
 import { rendererStatus } from "@sitesense/renderer";
 
+// Local fixture servers on 127.0.0.1: this harness runs as a development instance (private-network opt-ins allowed).
+process.env.SITESENSE_ALLOW_PRIVATE_NETWORK ??= "1";
+
 const expectUnavailable = process.argv.includes("--expect-unavailable");
 const page = (body: string) => `<!doctype html><html><head><title>Shell</title></head><body>${body}</body></html>`;
 const routes: Record<string, [string, string]> = {

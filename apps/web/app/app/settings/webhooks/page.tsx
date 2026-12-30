@@ -5,6 +5,7 @@ import { ago } from "@/lib/format";
 import { CreateWebhookForm } from "@/components/forms";
 import { buttonClass, Denied, PageHeader, Panel, StatusText } from "@/components/ui";
 import { deleteWebhookAction, testWebhookAction, toggleWebhookAction } from "../../actions";
+import { privateNetworkBadge } from "@/lib/private-network";
 
 export const metadata = { title: "Webhooks" };
 export const dynamic = "force-dynamic";
@@ -25,7 +26,7 @@ export default async function WebhooksPage() {
             <thead><tr><th>Endpoint</th><th>Events</th><th>Status</th><th>Last delivery</th><th><span className="sr-only">Actions</span></th></tr></thead>
             <tbody>{hooks.map((w) => (
               <tr key={w.id}>
-                <td><span className="break-all font-mono text-[12px]">{w.url}</span>{w.description && <span className="block text-[12px] text-muted">{w.description}</span>}{w.allowPrivateNetwork && <span className="block text-[12px] text-medium">private network allowed</span>}</td>
+                <td><span className="break-all font-mono text-[12px]">{w.url}</span>{w.description && <span className="block text-[12px] text-muted">{w.description}</span>}{w.allowPrivateNetwork && <span className="block text-[12px] text-medium">{privateNetworkBadge()}</span>}</td>
                 <td className="font-mono text-[11.5px]">{w.events.join(", ")}</td>
                 <td>{w.enabled ? <span className="text-ok">on</span> : <span className="text-critical">off</span>}{w.consecutiveFailures > 0 && <span className="block text-[12px] text-muted">{w.consecutiveFailures} failed in a row</span>}</td>
                 <td className="text-muted">{ago(w.lastDeliveryAt)}</td>

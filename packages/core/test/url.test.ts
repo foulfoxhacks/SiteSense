@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { assertPublicUrl, decryptSecret, encryptSecret, hashPassword, isPrivateAddress, normalizeUrl, pinnedLookup, redact, safeFetch, sameSite, UnsafeUrlError, verifyPassword } from "../src";
+import { assertPublicUrl, decryptSecret, encryptSecret, hashPassword, instanceAllowsPrivateNetwork, isPrivateAddress, normalizeUrl, pinnedLookup, redact, resolvePublicHost, safeFetch, smtpVerify, sameSite, UnsafeUrlError, verifyPassword } from "../src";
 
 describe("normalizeUrl", () => {
   it("canonicalizes case, ports, fragments, tracking params and query order", () => {
@@ -122,6 +122,42 @@ describe("safeFetch connects only to the checked address (audit H2: DNS rebindin
     const resolve = async () => (n++ === 0 ? ["127.0.0.1"] : ["93.184.216.34"]);
     await expect(safeFetch(`http://flip.example/`, { resolve })).rejects.toThrow(/non-public/);
     expect(n).toBe(1);
+  });
+});
+
+describe("instance switch for private-network opt-ins (audit M4)", () => {
+  async function withSwitch(value: string | undefined, fn: () => Promise<void>) {
+    const old = process.env.SITESENSE_ALLOW_PRIVATE_NETWORK;
+    if (value === undefined) delete process.env.SITESENSE_ALLOW_PRIVATE_NETWORK; else process.env.SITESENSE_ALLOW_PRIVATE_NETWORK = value;
+    try { await fn(); } finally {
+      if (old === undefined) delete process.env.SITESENSE_ALLOW_PRIVATE_NETWORK; else process.env.SITESENSE_ALLOW_PRIVATE_NETWORK = old;
+    }
+  }
+
+  it("is off by default, and then a per-object opt-in has no effect anywhere in the guard", async () => {
+    await withSwitch(undefined, async () => {
+      expect(instanceAllowsPrivateNetwork()).toBe(false);
+      await expect(assertPublicUrl("http://127.0.0.1:8080/", { allowPrivateNetwork: true })).rejects.toThrow(/non-public/);
+      await expect(assertPublicUrl("http://169.254.169.254/latest/meta-data", { allowPrivateNetwork: true })).rejects.toThrow(/non-public/);
+      await expect(assertPublicUrl("http://localhost:3000/", { allowPrivateNetwork: true })).rejects.toThrow(/local name/);
+      await expect(resolvePublicHost("10.0.0.5", { allowPrivateNetwork: true })).rejects.toThrow(/non-public/);
+      await expect(safeFetch("http://127.0.0.1:9/", { allowPrivateNetwork: true })).rejects.toThrow(/non-public/);
+      await expect(smtpVerify({ host: "127.0.0.1", port: 9, security: "none", allowPrivateNetwork: true, timeoutMs: 2000 })).rejects.toThrow(/non-public/);
+    });
+    await withSwitch("0", async () => {
+      await expect(assertPublicUrl("http://127.0.0.1/", { allowPrivateNetwork: true })).rejects.toThrow(/non-public/);
+    });
+  });
+
+  it("lets the opt-in work when the operator turns the switch on, and always for operator-configured targets", async () => {
+    await withSwitch("1", async () => {
+      await expect(assertPublicUrl("http://127.0.0.1:8080/", { allowPrivateNetwork: true })).resolves.toBeUndefined();
+    });
+    await withSwitch(undefined, async () => {
+      await expect(assertPublicUrl("http://127.0.0.1:8080/", { allowPrivateNetwork: true, operatorConfigured: true })).resolves.toBeUndefined();
+      // Without the opt-in, operator configuration alone allows nothing private.
+      await expect(assertPublicUrl("http://127.0.0.1:8080/", { operatorConfigured: true })).rejects.toThrow(/non-public/);
+    });
   });
 });
 

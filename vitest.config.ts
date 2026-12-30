@@ -18,6 +18,9 @@ export default defineConfig({
     // beforeAll hooks start an embedded PGlite database and migrate it; with many test files starting
     // at once on a loaded machine that alone can exceed the 10 s default.
     hookTimeout: 60000,
-    pool: "forks"
+    pool: "forks",
+    // The suite's fixture servers listen on 127.0.0.1: run as a development instance that allows the
+    // per-object private-network opt-in. Tests of the switch itself turn it off (packages/core/test/url.test.ts).
+    env: { SITESENSE_ALLOW_PRIVATE_NETWORK: "1" }
   }
 });

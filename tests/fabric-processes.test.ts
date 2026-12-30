@@ -56,7 +56,7 @@ function startWorker(url: string, id: string, opts: { leaseMs: number; types?: s
   };
   if (opts.types) env.E1_TYPES = opts.types.join(",");
   Object.assign(env, opts.env ?? {});
-  for (const k of ["SYSTEMROOT", "ESBUILD_BINARY_PATH", "TEMP", "TMP"]) if (process.env[k]) env[k] = process.env[k]!;
+  for (const k of ["SYSTEMROOT", "ESBUILD_BINARY_PATH", "TEMP", "TMP", "SITESENSE_ALLOW_PRIVATE_NETWORK"]) if (process.env[k]) env[k] = process.env[k]!;
   const tsx = pathToFileURL(join(ROOT, "node_modules/tsx/dist/loader.mjs")).href;
   const child = spawn(process.execPath, ["--import", tsx, join(ROOT, "tests/fixtures/fabric-worker.ts")], { env, cwd: ROOT, stdio: ["ignore", "pipe", "pipe"] });
   const output: string[] = [];

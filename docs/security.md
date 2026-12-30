@@ -32,7 +32,7 @@ The MCP server (`/api/mcp`, `sitesense mcp`) accepts API keys only, checks the k
 
 ## Outbound requests (SSRF)
 
-Every crawler request resolves DNS first and refuses private, loopback, link-local, CGNAT, cloud-metadata and IPv6 unique-local addresses. Every redirect hop is checked again. Crawling a private network needs an explicit per-website opt-in (`allowPrivateNetwork`), and the UI shows that setting.
+Every outbound request (crawls, webhooks, email and Mastodon connections, plugins, rendering) resolves DNS first and refuses any address that is not public unicast: private, loopback, link-local, CGNAT, multicast, broadcast, cloud-metadata, IPv6 unique-local, and IPv6 forms that embed or tunnel to such an address (IPv4-mapped in dotted or hex form, IPv4-compatible, NAT64, 6to4, Teredo). Ports other than 80, 443 and unprivileged ports are refused, as are well-known database and orchestration ports. The connection is made to the address that was checked (no second DNS lookup, so DNS rebinding cannot redirect it), and every redirect hop is checked again. A private target needs two things: the per-object opt-in (`allowPrivateNetwork`, which a workspace administrator sets) and the server-wide `SITESENSE_ALLOW_PRIVATE_NETWORK=1`, which only the operator can set; without the latter the opt-in has no effect and the UI says so. Exceptions that are not workspace configuration: the instance sign-in email sender (`SITESENSE_SMTP_URL`) and the preview twin's crawl of SiteSense's own local preview server.
 
 ## Crawling etiquette
 

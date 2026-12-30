@@ -151,3 +151,35 @@ re-run on their own when that happened and passed (users-cli alone takes ~76 s).
   verification alone, revoked via `removeMember`, other workspace's key untouched).
 - **Mutation:** original `repo.ts` → all 3 fail; restored → pass.
 - **Verification:** integration (PGlite).
+
+## M4. Per-object "allow private network" opt-ins settable by any workspace administrator
+
+- **Finding (confirmed):** websites, competitors, webhooks, email and Mastodon connections each carry an
+  `allowPrivateNetwork` flag that any workspace admin can tick, which turned the SSRF guard off for
+  that object.
+- **Fix:** instance switch `SITESENSE_ALLOW_PRIVATE_NETWORK` (default off), enforced in the guard
+  itself: `privateNetworkAllowed(opts)` in `packages/core/src/url.ts` is used by `resolvePublicHost` and
+  the port check, so `assertPublicUrl`, `safeFetch` (crawler, renderer, webhooks, plugins, Mastodon,
+  adapters) and SMTP (`packages/core/src/smtp.ts`) all obey it, whoever calls them. Exceptions, both
+  code/operator-level rather than workspace configuration: `operatorConfigured: true` (the M2 instance
+  mail sender) and a caller-supplied `fetchImpl` transport (only the preview twin's `confinedFetch`
+  today, which can only reach SiteSense's own local preview server — kept so `twin.ts`, owned by
+  another session, keeps working). Mastodon's "http for a private instance" relaxation also needs the
+  switch. UI: server actions refuse new opt-ins while the switch is off (clear message), list badges say
+  "private network requested (off on this server, so it has no effect)", form labels name the switch.
+  Test runs and the e2e/smoke harnesses set the switch (vitest `test.env`, scripts, fabric worker env)
+  because their fixture servers are on 127.0.0.1.
+- **Follow-ups for other sessions (not edited here):** `packages/adapters/src/wordpress.ts`
+  `wordpressSiteUrl` still accepts `http:` when the connection's `allowPrivateNetwork` is set (the
+  request itself is still refused by the guard for private addresses, but a public http WordPress
+  would get the Application Password over http): it should use
+  `privateNetworkAllowed({ allowPrivateNetwork })` from `@sitesense/core`. `packages/autopilot/src/twin.ts`
+  should pass `operatorConfigured: true` explicitly, after which the `fetchImpl` exception in
+  `safeFetch` can be removed.
+- **Tests:** `packages/core/test/url.test.ts` › "instance switch for private-network opt-ins (audit
+  M4)" (2): with the switch unset or `0`, opt-ins are refused by `assertPublicUrl`, `resolvePublicHost`,
+  `safeFetch` and `smtpVerify`; with `1` they work; `operatorConfigured` works without the switch but
+  allows nothing without the opt-in.
+- **Mutation:** `privateNetworkAllowed` ignoring the switch → the "off by default" test fails; restored → pass.
+- **Verification:** unit/integration for the guard. UI badges and action refusals are not covered by a
+  test (no Next.js request context in the suite); checked by typecheck only.
