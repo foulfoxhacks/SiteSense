@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import { existsSync } from "node:fs";
 import { createHmac } from "node:crypto";
 import { Supervisor, type ManagedProcess } from "./supervisor";
-import { webModeFor } from "./web-mode";
+import { startupGraceMs, webModeFor } from "./web-mode";
 
 const root = resolve(import.meta.dirname, "../../..");
 const dataDir = resolve(process.env.SITESENSE_DATA_DIR ?? resolve(root, ".sitesense-data"));
@@ -39,7 +39,7 @@ if (usingPostgres) {
 
 let exiting = false;
 const sup: Supervisor = new Supervisor({
-  processes, stateDir: resolve(dataDir, "recovery"), startupGraceMs: webMode === "dev" ? 120_000 : 30_000,
+  processes, stateDir: resolve(dataDir, "recovery"), startupGraceMs: startupGraceMs(process.env.SITESENSE_STARTUP_GRACE_MS, webMode),
   // Too many restarts: stop everything and exit non-zero, so systemd (Restart=on-failure) or the
   // container runtime restarts SiteSense as a whole instead of this process waiting on its own.
   onCircuitOpen: (name) => {

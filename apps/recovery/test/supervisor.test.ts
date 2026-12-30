@@ -7,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import { EventEmitter } from "node:events";
 import type { spawn } from "node:child_process";
 import { Supervisor, type Incident } from "../src/supervisor";
-import { webModeFor } from "../src/web-mode";
+import { startupGraceMs, webModeFor } from "../src/web-mode";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "ss-rec-"));
 const incidents = (dir: string): Incident[] => (existsSync(join(dir, "incidents.jsonl")) ? readFileSync(join(dir, "incidents.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l)) : []);
@@ -130,5 +130,35 @@ describe("recovery supervisor", () => {
     expect(webModeFor(undefined, false)).toEqual({ mode: "dev" });
     expect(webModeFor(undefined, true)).toEqual({ mode: "start" });
     expect(webModeFor("prod", true)).toMatchObject({ error: expect.any(String) });
+  });
+  it("does not restart a slow starter during the startup grace, and ends the grace at the first passing probe", async () => {
+    let healthy = false;
+    const srv = createServer((_, res) => res.writeHead(healthy ? 200 : 503).end(JSON.stringify({ ok: healthy })));
+    await new Promise<void>((r) => srv.listen(0, "127.0.0.1", r));
+    const url = `http://127.0.0.1:${(srv.address() as AddressInfo).port}/`;
+    const dir = tmp();
+    const restartsScheduled = () => incidents(dir).flatMap((i) => i.recoveryActions).filter((a) => a.action.startsWith("restart scheduled")).length;
+    const sup = new Supervisor({ stateDir: dir, log: quiet, startupGraceMs: 60_000, failureThreshold: 2, probeIntervalMs: 30, backoffBaseMs: 20,
+      processes: [{ name: "web", command: process.execPath, args: ["-e", "setInterval(()=>{}, 1000)"], healthUrl: url }] });
+    sup.start();
+    await sleep(400); // ~13 failing probes, far past the threshold, but still starting up
+    expect(restartsScheduled()).toBe(0);
+    healthy = true;
+    await sleep(150);
+    healthy = false; // it was healthy once: failures count now, although the 60 s limit has not passed
+    await sleep(400);
+    await sup.stop();
+    srv.close();
+    expect(restartsScheduled()).toBeGreaterThan(0);
+  });
+
+  it("reads the startup grace limit from SITESENSE_STARTUP_GRACE_MS within bounds", () => {
+    expect(startupGraceMs(undefined, "start")).toBe(120_000);
+    expect(startupGraceMs(undefined, "dev")).toBe(180_000);
+    expect(startupGraceMs("90000", "start")).toBe(90_000);
+    expect(startupGraceMs("", "start")).toBe(120_000);
+    expect(startupGraceMs("abc", "start")).toBe(120_000);
+    expect(startupGraceMs("100", "start")).toBe(120_000); // below 5 s
+    expect(startupGraceMs(String(60 * 60_000), "start")).toBe(120_000); // above 15 min
   });
 });

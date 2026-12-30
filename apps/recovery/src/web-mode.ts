@@ -12,3 +12,14 @@ export function webModeFor(envMode: string | undefined, buildExists: boolean): {
   if (envMode) return { error: `SITESENSE_WEB_MODE must be "start" or "dev", not "${envMode}"` };
   return { mode: buildExists ? "start" : "dev" };
 }
+
+/**
+ * Longest startup grace for the web process: SITESENSE_STARTUP_GRACE_MS (5 s to 15 min) when set and valid,
+ * otherwise 180 s for `next dev` (compiles on first request) and 120 s for `next start`. The supervisor ends
+ * the grace at the first passing probe, so a long limit only matters on a slow or memory-starved host.
+ */
+export function startupGraceMs(envValue: string | undefined, mode: "dev" | "start"): number {
+  const n = Number(envValue);
+  if (envValue !== undefined && envValue.trim() !== "" && Number.isFinite(n) && n >= 5_000 && n <= 15 * 60_000) return Math.round(n);
+  return mode === "dev" ? 180_000 : 120_000;
+}

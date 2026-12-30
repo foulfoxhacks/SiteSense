@@ -41,7 +41,10 @@ export interface SupervisorOptions {
   backoffBaseMs?: number;
   backoffMaxMs?: number;
   circuitCooldownMs?: number;
-  /** Grace period after start before probes count. */
+  /**
+   * Longest time after a (re)start during which failing probes do not count. The grace ends early at the
+   * first passing probe, so a process that was healthy and then fails is restarted without waiting.
+   */
   startupGraceMs?: number;
   /** How long a process gets to exit after SIGTERM before SIGKILL (restarts and shutdown). Default 10 s. */
   stopGraceMs?: number;
@@ -77,6 +80,8 @@ interface ProcState {
   def: ManagedProcess;
   child: ChildProcess | null;
   startedAt: number;
+  /** A probe has passed since the last (re)start: the startup grace is over. */
+  healthySinceStart: boolean;
   restarts: number[];
   consecutiveFailures: number;
   circuit: "closed" | "open" | "half-open";
@@ -109,7 +114,7 @@ export class Supervisor {
 
   start() {
     for (const def of this.o.processes) {
-      const st: ProcState = { def, child: null, startedAt: 0, restarts: [], consecutiveFailures: 0, circuit: "closed", circuitOpenedAt: 0, restartTimer: null, lastProbe: null, stopping: false };
+      const st: ProcState = { def, child: null, startedAt: 0, healthySinceStart: false, restarts: [], consecutiveFailures: 0, circuit: "closed", circuitOpenedAt: 0, restartTimer: null, lastProbe: null, stopping: false };
       this.procs.set(def.name, st);
       this.launch(st);
     }
@@ -165,6 +170,7 @@ export class Supervisor {
     if (this.stopped) return;
     const s = this.o.spawnImpl ?? spawn;
     st.startedAt = Date.now();
+    st.healthySinceStart = false;
     st.consecutiveFailures = 0;
     st.stopping = false;
     const child = s(st.def.command, st.def.args, { cwd: st.def.cwd, env: { ...process.env, ...st.def.env }, stdio: ["ignore", "inherit", "inherit"] });
@@ -223,7 +229,7 @@ export class Supervisor {
 
   private async probe(st: ProcState) {
     if (!st.def.healthUrl || !st.child || st.restartTimer) return;
-    const inGrace = Date.now() - st.startedAt < this.o.startupGraceMs;
+    const inGrace = !st.healthySinceStart && Date.now() - st.startedAt < this.o.startupGraceMs;
     let ok = false;
     let detail = "";
     try {
@@ -236,6 +242,7 @@ export class Supervisor {
     }
     st.lastProbe = { ok, at: new Date().toISOString(), detail };
     if (ok) {
+      st.healthySinceStart = true;
       st.consecutiveFailures = 0;
       if (st.circuit !== "closed") st.circuit = "closed";
       this.resolveIncident(st.def.name, `Recovered: health probe passed (${detail})`);
