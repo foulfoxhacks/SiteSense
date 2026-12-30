@@ -168,9 +168,19 @@ describe("persistent previews", () => {
       expect(await repo.updatePreviewFenced(h.db, ws, previewId, "worker-a", 1, { url: "http://127.0.0.1:1" })).toBeNull();
       expect(await repo.endPreviewFenced(h.db, ws, previewId, "worker-a", 1, "closed", "stale")).toBeNull();
       expect(await repo.renewPreviewLeases(h.db, "worker-a", 60_000)).toEqual([]);
+      // The fencing token, not the worker id, decides: the same worker id with an older generation (a
+      // restarted process that still thinks it holds generation 1) is refused too.
+      expect(await repo.updatePreviewFenced(h.db, ws, previewId, "worker-b", 1, { url: "http://127.0.0.1:1" })).toBeNull();
+      expect(await repo.endPreviewFenced(h.db, ws, previewId, "worker-b", 1, "closed", "stale")).toBeNull();
+      expect(await repo.releasePreviewLease(h.db, ws, previewId, "worker-b", 1)).toBe(false);
       // A preview whose holder is alive cannot be taken over, not even with the right generation.
       expect(await repo.claimPreviewForAdoption(h.db, ws, previewId, 2, "worker-c", hostname(), 60_000)).toBeNull();
       expect(await row(ws, previewId)).toMatchObject({ status: "ready", holder: "worker-b", generation: 2, url: adopted.url });
+      // Once worker-b's lease lapses, a claim succeeds and clears worker-b's address and folder at once, so
+      // nobody is sent to a dead server while the new holder makes its copy (it read them before claiming).
+      await h.db.update(repo.schema.previews).set({ leaseUntil: new Date(Date.now() - 1000) }).where(eq(repo.schema.previews.id, previewId));
+      expect(await repo.claimPreviewForAdoption(h.db, ws, previewId, 2, "worker-c", hostname(), 60_000)).toMatchObject({ holder: "worker-c", generation: 3, adoptions: 2, status: "ready", url: null, dir: null, port: adopted.port });
+      await closePreview(previewId, { keepFolder: true });
     } finally {
       process.env.SITESENSE_DATA_DIR = data;
     }
@@ -230,6 +240,14 @@ describe("persistent previews", () => {
     expect(await isDir(leftover)).toBe(false);
     expect(await isDir(first.dir!)).toBe(true);
     expect(await row(ws, previewId)).toMatchObject({ status: "ready" });
+    // A copy another worker on this host is building (named in the database, not served by this process) is kept too.
+    const other = await setup();
+    const { preview: building } = await repo.createPreviewRecord(h.db, other.ws, { remediationId: other.r.id, fingerprint: other.r.fingerprint, requestedBy: null, ttlMs: 60_000 });
+    const inProgress = join(twinsDir(), "in-progress-0002");
+    await mkdir(inProgress, { recursive: true });
+    await h.db.update(repo.schema.previews).set({ status: "building", holder: "worker-z", host: hostname(), dir: inProgress, leaseUntil: new Date(Date.now() + 60_000) }).where(eq(repo.schema.previews.id, building.id));
+    await previewKeeperTick(h.db, "worker-a", { sweep: true });
+    expect(await isDir(inProgress)).toBe(true);
   });
 
   it("a restarted process with the same worker id hands back the previews it no longer serves, then takes them over", async () => {

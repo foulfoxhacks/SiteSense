@@ -58,6 +58,7 @@ describe("preview state", () => {
   it("tells a live preview from one whose worker stopped, an expired one and a failed one", () => {
     expect(previewState(row())).toBe("ready");
     expect(previewState(row({ leaseValid: false }))).toBe("holder-lost");
+    expect(previewState(row({ url: null }))).toBe("holder-lost"); // claimed by a new worker that is not serving it yet
     expect(previewState(row({ pastExpiry: true }))).toBe("expired");
     expect(previewState(row({ pastExpiry: true, leaseValid: false }))).toBe("expired");
     expect(previewState(row({ status: "failed", error: "The project changed." }))).toBe("failed");

@@ -51,10 +51,12 @@ export async function claimPreviewForBuild(db: Db, workspaceId: string, id: stri
 
 /**
  * Takes over a ready preview whose holder's lease lapsed and that has not expired, if its fencing
- * token is still `expectedGeneration` (exactly one adopter per generation).
+ * token is still `expectedGeneration` (exactly one adopter per generation). The dead holder's address
+ * and folder are cleared in the same update, so nobody is sent to a server that died; the adopter read
+ * them beforehand and writes its own once it serves the copy.
  */
 export async function claimPreviewForAdoption(db: Db, workspaceId: string, id: string, expectedGeneration: number, holder: string, host: string, leaseMs: number) {
-  const [r] = await db.update(t.previews).set({ holder, host, generation: sql`${t.previews.generation} + 1`, adoptions: sql`${t.previews.adoptions} + 1`, leaseUntil: sql`${ms(leaseMs)}` as unknown as Date, updatedAt: new Date() })
+  const [r] = await db.update(t.previews).set({ holder, host, generation: sql`${t.previews.generation} + 1`, adoptions: sql`${t.previews.adoptions} + 1`, leaseUntil: sql`${ms(leaseMs)}` as unknown as Date, url: null, dir: null, updatedAt: new Date() })
     .where(and(eq(t.previews.workspaceId, workspaceId), eq(t.previews.id, id), eq(t.previews.status, "ready"), eq(t.previews.generation, expectedGeneration),
       lt(t.previews.leaseUntil, sql`now()`), sql`${t.previews.expiresAt} > now()`)).returning();
   return r ?? null;

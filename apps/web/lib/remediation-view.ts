@@ -36,7 +36,8 @@ const iso = (d: Date | string | null) => (d === null ? null : new Date(d).toISOS
 
 export function previewState(p: PreviewRecord): PreviewState {
   if (p.status === "ready" && p.pastExpiry) return "expired";
-  if (p.status === "ready" && p.kind === "served" && !p.leaseValid) return "holder-lost";
+  // No live holder, or a new holder that has not served its copy yet (the address is cleared at takeover).
+  if (p.status === "ready" && p.kind === "served" && (!p.leaseValid || !p.url)) return "holder-lost";
   return p.status as PreviewState;
 }
 
