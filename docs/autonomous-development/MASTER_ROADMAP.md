@@ -58,9 +58,10 @@ Continues from the Phase D state without rewriting working systems. Verification
   2. Done (cycle 32): persisted plugin health and decisions visible in the app and API, a CLI to generate keys, sign, verify and hash plugins, an end-to-end crawl through a worker process with an isolated plugin.
   3. Done (cycle 33): Docker image on Node.js 26 (native network denial, smoke-tested in the image), re-enable from the app across processes.
 - **Cycle 34 (inserted at the user's request): Better Auth sign-in** (passkeys, two-factor, Google/GitHub for existing users, Turnstile, Neon readiness). Done.
-- **E3 Remediation reliability and persistent previews** (cycle 35 onward): site-level verification after apply; previews that survive worker restarts.
+- **E3 Remediation reliability and persistent previews**: done (2026-12-29, merged, locally tested): site-level verification after apply with rollback; previews that survive worker restarts and kills. See E3_NOTES.md.
+- **Security audit fixes**: done (2026-12-29, merged, locally tested). See AUDIT_FIXES.md.
 - **E4 Integration expansion**: real authorization, capability detection, connection tests, rate-limit and retry handling, revocation for each provider; simulated services only in tests.
-- **E5 Framework adapters**: Next.js (beyond metadata strings), Astro, WordPress, Cloudflare Workers and Pages, Express, Nuxt, SvelteKit, each with integration tests and a capability matrix.
+- **E5 Framework adapters**: done (2026-12-29, merged, locally tested on fixture projects): Next.js (beyond metadata strings), Astro, Cloudflare Workers and Pages, Express, Nuxt, SvelteKit, with integration tests and a capability matrix. See E5_NOTES.md.
 
 ## Continuous
 

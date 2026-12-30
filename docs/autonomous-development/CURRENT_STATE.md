@@ -1,6 +1,15 @@
 # Current state
 
-Last updated: 2026-12-23, branch `dev/adp`. This file describes only what works and has been checked. For per-feature status see [IMPLEMENTATION_MATRIX.md](IMPLEMENTATION_MATRIX.md).
+Last updated: 2026-12-29, branch `dev/adp`. This file describes only what works and has been checked. For per-feature status see [IMPLEMENTATION_MATRIX.md](IMPLEMENTATION_MATRIX.md).
+
+
+## 2026-12-29: E3, E5, audit fixes, first production host
+
+- **Deployed (production verified):** release 75c2c54 runs at https://sitesense.foulfoxhacks.dev on a 1 GB Ubuntu 24.04 VPS (systemd `sitesense.service`, Caddy with HSTS), on Neon PostgreSQL 18, with Better Auth, Turnstile (real widget) and a GitHub App. `/api/health` and `sitesense doctor` pass there. The web build is made off the host (WSL) because a build on the host exhausted its memory. The merged work below is **not deployed yet**.
+- **E3 (merged, locally tested):** site-level verification after apply with automatic rollback, and persistent Digital Twin previews that survive worker kills. Details: [E3_NOTES.md](E3_NOTES.md).
+- **E5 (merged, locally tested):** Astro, Nuxt, SvelteKit, Express and Cloudflare Workers/Pages adapters, a fuller Next.js adapter, `set-redirect`/`set-header` operations and a capability matrix (`GET /api/v1/adapters`, `/app/remediation/adapters`). Details: [E5_NOTES.md](E5_NOTES.md), [../adapters.md](../adapters.md).
+- **Security audit fixes (merged, locally tested):** SSRF guard (IPv6 encodings, DNS rebinding, ports), no silent embedded database in production, captcha before per-email limits, sign-in mail only through the instance sender, API key creator checks, an instance switch for private networks, supervisor restart fixes, owner-only env files, `/api/health` details only for the supervisor or signed-in users, `robots.txt`. Details: [AUDIT_FIXES.md](AUDIT_FIXES.md).
+- **Checks on the merge (Windows):** typecheck and `tsc -p apps/web` clean; 579 passed, 20 skipped, 2 failed of 601. The two failures are `tests/plugins-cli.test.ts` and `tests/users-cli.test.ts` hitting the 120 s timeout in the parallel run; each passes alone (83 s and 51 s). Each `sitesense` start takes 6-8 s on this machine with tsx, so these child-process tests sit near the limit. CI on Linux is the reference.
 
 ## Health
 
