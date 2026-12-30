@@ -131,7 +131,9 @@ describe("apply with verification", () => {
       { kind: "set-title", path: "/", value: "Fixture home, fixed" },
       { kind: "set-image-alt", path: "/", src: "/img/logo.svg", alt: "Logo" },
       { kind: "replace-link", path: "/", from: "/old-page", to: "/about" },
-      { kind: "set-sitemap", urls: [`${server.url}/`, `${server.url}/about`] },
+      // Only the start page: the fixture's robots.txt blocks every other page, and listing a blocked page in
+      // the sitemap is a site-level regression since Phase E3 (see "site-level verification" below).
+      { kind: "set-sitemap", urls: [`${server.url}/`] },
     ];
     const { remediation: r } = await proposeRemediation(h.db, ws, editorPrincipal(editor), { websiteId: site.id, ops, findings: ["a11y.img-alt-missing:x"] }, ctx());
     expect(r.edits.map((e) => e.label).sort()).toEqual(["index.html", "sitemap.xml"]);

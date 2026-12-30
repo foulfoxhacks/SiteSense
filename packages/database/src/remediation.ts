@@ -51,6 +51,34 @@ export async function deleteSiteConnection(db: Db, workspaceId: string, websiteI
   });
 }
 
+// ---- Site-level verification inputs (Phase E3) -------------------------------------
+
+/** The newest completed crawl of a website, if any: the link graph site-level verification starts from. */
+export async function latestSucceededCrawl(db: Db, workspaceId: string, websiteId: string) {
+  const [c] = await db.select().from(t.crawls).where(and(eq(t.crawls.workspaceId, workspaceId), eq(t.crawls.websiteId, websiteId), eq(t.crawls.status, "succeeded"))).orderBy(desc(t.crawls.createdAt)).limit(1);
+  return c ?? null;
+}
+
+/**
+ * From a stored crawl: the pages that link to each of `targets` (internal links, at most `perTarget`
+ * each), and the pages whose title or meta description is one of `titles` / `descriptions`.
+ */
+export async function crawlNeighbours(db: Db, workspaceId: string, crawlId: string, q: { targets: string[]; titles: string[]; descriptions: string[]; perTarget?: number; limit?: number }) {
+  const linkers = new Map<string, string[]>();
+  if (q.targets.length) {
+    const rows = await db.select({ from: t.crawlLinks.fromUrl, to: t.crawlLinks.toUrl }).from(t.crawlLinks)
+      .where(and(eq(t.crawlLinks.workspaceId, workspaceId), eq(t.crawlLinks.crawlId, crawlId), eq(t.crawlLinks.internal, true), inArray(t.crawlLinks.toUrl, q.targets.slice(0, 200)))).limit(q.limit ?? 2000);
+    for (const r of rows) {
+      const l = linkers.get(r.to) ?? linkers.set(r.to, []).get(r.to)!;
+      if (r.from !== r.to && !l.includes(r.from) && l.length < (q.perTarget ?? 25)) l.push(r.from);
+    }
+  }
+  const pagesWith = async (col: typeof t.crawlPages.title | typeof t.crawlPages.metaDescription, values: string[]) => values.length
+    ? (await db.select({ url: t.crawlPages.url }).from(t.crawlPages).where(and(eq(t.crawlPages.workspaceId, workspaceId), eq(t.crawlPages.crawlId, crawlId), inArray(col, [...new Set(values)].slice(0, 50)))).limit(q.limit ?? 200)).map((r) => r.url)
+    : [];
+  return { linkers, sameTitle: await pagesWith(t.crawlPages.title, q.titles), sameDescription: await pagesWith(t.crawlPages.metaDescription, q.descriptions) };
+}
+
 // ---- Remediations --------------------------------------------------------------
 
 export async function insertRemediation(db: Db, workspaceId: string, row: Omit<typeof t.remediations.$inferInsert, "workspaceId">, actor: RemediationActor) {

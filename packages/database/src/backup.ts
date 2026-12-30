@@ -24,7 +24,7 @@ export const BACKUP_TABLES = [
  * Tables deliberately left out of backups: runtime state that is rebuilt when processes start.
  * auth_sessions and auth_verifications are short-lived sign-in state: after a restore everyone signs in again.
  */
-export const BACKUP_EXCLUDED = ["auth_sessions", "auth_verifications", "workers", "leases", "integration_health", "rate_limits", "job_claims", "oauth_states", "plugin_status", "plugin_enable_requests"] as const;
+export const BACKUP_EXCLUDED = ["auth_sessions", "auth_verifications", "workers", "leases", "integration_health", "rate_limits", "job_claims", "oauth_states", "plugin_status", "plugin_enable_requests", "previews"] as const;
 
 const FORMAT = "sitesense-backup/1";
 

@@ -47,7 +47,11 @@ const RULE_INTRODUCED: Record<string, string> = { "crawl.*": "0000", "audit.*": 
 async function seedAtVersion(db: Db, version: string) {
   const one = async <T,>(s: ReturnType<typeof sql>) => (await db.execute(s)).rows[0] as T;
   const org = await one<{ id: string }>(sql`INSERT INTO organizations (name) VALUES ('Old org') RETURNING id`);
-  const user = await one<{ id: string }>(sql`INSERT INTO users (email, name, password_hash) VALUES (${`old-${version}@example.test`}, 'Old owner', ${hashPassword("old password 123")}) RETURNING id`);
+  // Since 0019 (Better Auth) the password lives in auth_accounts (provider "credential"), as bootstrap() writes it.
+  const user = version < "0019"
+    ? await one<{ id: string }>(sql`INSERT INTO users (email, name, password_hash) VALUES (${`old-${version}@example.test`}, 'Old owner', ${hashPassword("old password 123")}) RETURNING id`)
+    : await one<{ id: string }>(sql`INSERT INTO users (email, name) VALUES (${`old-${version}@example.test`}, 'Old owner') RETURNING id`);
+  if (version >= "0019") await db.execute(sql`INSERT INTO auth_accounts (user_id, provider_id, account_id, password) VALUES (${user.id}, 'credential', ${user.id}, ${hashPassword("old password 123")})`);
   const ws = await one<{ id: string }>(sql`INSERT INTO workspaces (organization_id, name, slug) VALUES (${org.id}, 'Old', ${`old-${version}`}) RETURNING id`);
   await db.execute(sql`INSERT INTO memberships (workspace_id, user_id, role) VALUES (${ws.id}, ${user.id}, 'owner')`);
   for (const b of repo.DEFAULT_BUDGETS) {

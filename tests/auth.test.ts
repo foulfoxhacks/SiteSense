@@ -534,7 +534,9 @@ describe("legacy data", () => {
       const ws = await one<{ id: string }>(sql`INSERT INTO workspaces (organization_id, name, slug) VALUES (${org.id}, 'Old', 'old-ws') RETURNING id`);
       await old.db.execute(sql`INSERT INTO memberships (workspace_id, user_id, role) VALUES (${ws.id}, ${u.id}, 'owner')`);
       await old.db.execute(sql`INSERT INTO sessions (user_id, token_hash, expires_at) VALUES (${u.id}, 'abc', now() + interval '1 day')`);
-      expect(await repo.migrate(old.db)).toEqual(["0019_better_auth.sql"]);
+      // 0019 and every migration added after it (0020 persistent previews, Phase E3) are applied, in order.
+      expect(await repo.migrate(old.db)).toEqual(repo.MIGRATIONS.filter((m) => m.name >= "0019").map((m) => m.name));
+      expect(repo.MIGRATIONS.find((m) => m.name >= "0019")?.name).toBe("0019_better_auth.sql");
       const [row] = await old.db.select().from(t.users).where(eq(t.users.id, u.id));
       expect(row).toMatchObject({ email: "legacy.user@example.test", emailVerified: false, twoFactorEnabled: false, disabled: false });
       const legacyAuth = createAuth({ db: old.db, config: config() });

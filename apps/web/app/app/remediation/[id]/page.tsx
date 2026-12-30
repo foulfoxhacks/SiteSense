@@ -6,6 +6,8 @@ import { requireSession } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { hunks, lineDiff } from "@/lib/line-diff";
 import { REMEDIATION_ACTION_TEXT, REMEDIATION_STATUS_TEXT } from "@/lib/remediation-status";
+import { publicPreview, type PublicPreview, type SiteVerification } from "@/lib/remediation-view";
+import { briefList, PREVIEW_STATE_LABEL, PreviewRecordLine, SiteCheck } from "@/components/remediation-verification";
 import { RemediationAction, ReviewRemediationForms } from "@/components/remediation-forms";
 import { PageHeader, Panel } from "@/components/ui";
 
@@ -18,7 +20,7 @@ type PageView = { title: string | null; description: string | null; canonical: s
 interface PreviewView { status?: string; kind?: string; url?: string; expiresAt?: string; reason?: string; note?: string; at?: string; pagesBefore?: number; pagesAfter?: number; findingsBefore?: number; findingsAfter?: number; resolved?: Brief[]; introduced?: Brief[]; revealed?: Brief[]; pages?: Array<{ path: string; before: PageView; after: PageView }> }
 const pageLine = (p: PageView) => p ? [p.title !== null ? `title "${p.title}"` : "no title", p.description ? `description "${p.description}"` : "no description", p.canonical ? `canonical ${p.canonical}` : "no canonical", p.robots ? `robots ${p.robots}` : null].filter(Boolean).join("; ") : "page not found";
 
-function PreviewPanel({ p }: { p: PreviewView }) {
+function PreviewPanel({ p, record }: { p: PreviewView; record: PublicPreview | null }) {
   if (p.status === "queued") return <p className="text-[13px]">Preview queued {p.at ? fmt(new Date(p.at)) : ""}. Reload the page in a minute.</p>;
   if (p.status === "failed" || p.status === "unsupported") return <p role="alert" className="break-words text-[13px] text-critical">Preview {p.status === "failed" ? "failed" : "not available"}: {p.reason}</p>;
   if (p.kind === "source") return (
@@ -27,11 +29,14 @@ function PreviewPanel({ p }: { p: PreviewView }) {
       <ul className="space-y-2">{(p.pages ?? []).map((x) => <li key={x.path} className="break-words"><span className="font-mono">{x.path}</span><br />Before: {pageLine(x.before)}<br />After: {pageLine(x.after)}</li>)}</ul>
     </div>
   );
-  const live = p.expiresAt && new Date(p.expiresAt).getTime() > Date.now();
+  // The persistent record decides whether the copy is still served (a worker may have stopped or the preview expired).
+  const live = record ? record.url !== null : p.expiresAt && new Date(p.expiresAt).getTime() > Date.now();
+  const url = record?.url ?? p.url;
+  const until = record?.expiresAt ?? p.expiresAt;
   return (
     <div className="space-y-2 text-[13px]">
       <p>Copy crawled before and after the change: {p.pagesBefore} and {p.pagesAfter} pages, {p.findingsBefore} and {p.findingsAfter} audit findings ({p.at ? fmt(new Date(p.at)) : ""}).</p>
-      {live ? <p className="break-words">Open the copy with the change at <a className="underline" href={p.url} rel="noopener noreferrer">{p.url}</a> (this computer only, until {fmt(new Date(p.expiresAt!))}).</p> : <p className="text-muted">The preview server has closed and the copy was deleted.</p>}
+      {live ? <p className="break-words">Open the copy with the change at <a className="underline" href={url} rel="noopener noreferrer">{url}</a> (on the computer running the SiteSense worker, until {fmt(new Date(until!))}).</p> : <p className="text-muted">The preview is not served now{record ? ` (${PREVIEW_STATE_LABEL[record.state]})` : ""}.</p>}
       {!!p.resolved?.length && <div><p className="font-medium">Resolved by the change</p>{briefList(p.resolved)}</div>}
       {!!p.introduced?.length && <div><p className="font-medium text-critical">New findings after the change</p>{briefList(p.introduced)}</div>}
       {!!p.revealed?.length && <div><p className="font-medium">Found on pages the audit could not check before (blocked, not reached or noindex): existing problems</p>{briefList(p.revealed)}</div>}
@@ -41,7 +46,7 @@ function PreviewPanel({ p }: { p: PreviewView }) {
   );
 }
 
-interface Verification { ok?: boolean; method?: string; differences?: string[]; regressions?: Brief[]; live?: { resolved: Brief[]; introduced: Brief[]; revealed?: Brief[] } | null; at?: string; before?: Brief[] }
+interface Verification { ok?: boolean; method?: string; differences?: string[]; regressions?: Brief[]; live?: { resolved: Brief[]; introduced: Brief[]; revealed?: Brief[] } | null; at?: string; before?: Brief[]; site?: SiteVerification; afterRollback?: { checked?: boolean; clean?: boolean; reason?: string; regressionsRemaining?: Brief[] }; rollback?: { automatic: boolean; reason: string } }
 
 function Diff({ before, after }: { before: string | null; after: string | null }) {
   const hs = hunks(lineDiff(before, after));
@@ -65,7 +70,6 @@ function Diff({ before, after }: { before: string | null; after: string | null }
   );
 }
 
-const briefList = (xs: Brief[]) => <ul className="ml-4 list-disc">{xs.map((f, i) => <li key={i} className="break-words">{f.title} ({f.severity}){f.urls.length ? `: ${f.urls.join(", ")}` : ""}</li>)}</ul>;
 
 export default async function RemediationDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -73,7 +77,8 @@ export default async function RemediationDetail({ params }: { params: Promise<{ 
   const d = await db();
   const r = await repo.getRemediation(d, s.workspace.id, id);
   if (!r) notFound();
-  const [site, approvals, trail] = await Promise.all([repo.getWebsite(d, s.workspace.id, r.websiteId), repo.listRemediationApprovals(d, s.workspace.id, id), repo.remediationAuditTrail(d, s.workspace.id, id)]);
+  const [site, approvals, trail, previewRow] = await Promise.all([repo.getWebsite(d, s.workspace.id, r.websiteId), repo.listRemediationApprovals(d, s.workspace.id, id), repo.remediationAuditTrail(d, s.workspace.id, id), repo.latestPreviewFor(d, s.workspace.id, id)]);
+  const record = previewRow ? publicPreview(previewRow) : null;
   const names = new Map<string, string>();
   for (const e of trail) if (e.actorKind === "user" && !names.has(e.actorId)) names.set(e.actorId, (await repo.userDisplayName(d, e.actorId)) ?? "a former member");
   const v = (r.verification ?? null) as Verification | null;
@@ -108,7 +113,8 @@ export default async function RemediationDetail({ params }: { params: Promise<{ 
       {(["awaiting_approval", "approved"].includes(r.status) && r.adapter !== "wordpress") || r.preview ? (
         <Panel title="Preview on a copy" className="mb-5">
           <div className="space-y-3">
-            {r.preview ? <PreviewPanel p={r.preview as PreviewView} /> : <p className="text-[13px] text-muted">Copies the project into SiteSense's data folder, crawls and audits the copy, applies this change to the copy, and audits it again. The real site is not touched.</p>}
+            {record && <PreviewRecordLine r={record} />}
+            {r.preview ? <PreviewPanel p={r.preview as PreviewView} record={record} /> : <p className="text-[13px] text-muted">Copies the project into SiteSense's data folder, crawls and audits the copy, applies this change to the copy, and audits it again. The real site is not touched.</p>}
             {["awaiting_approval", "approved"].includes(r.status) && r.adapter !== "wordpress" && s.can("project.write") && <RemediationAction id={r.id} kind="preview" />}
           </div>
         </Panel>
@@ -135,6 +141,8 @@ export default async function RemediationDetail({ params }: { params: Promise<{ 
               {!!v.live.revealed?.length && <div><p className="font-medium">Found on pages the audit could not check before (blocked, not reached or noindex): existing problems</p>{briefList(v.live.revealed)}</div>}
               {!v.live.resolved.length && !v.live.introduced.length && !v.live.revealed?.length && <p className="text-muted">The audit of the changed pages found no difference.</p>}
             </>}
+            {v.site && <SiteCheck s={v.site} after={v.afterRollback} />}
+            {v.rollback && !v.rollback.automatic && <p role="alert" className="break-words text-critical">Not rolled back automatically: {v.rollback.reason}. The change is still on the site.</p>}
           </div>
         </Panel>
       )}

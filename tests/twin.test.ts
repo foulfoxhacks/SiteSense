@@ -136,8 +136,12 @@ describe("remediation previews", () => {
     await writeFile(join(root, "index.html"), "<html><head><title>Edited by hand</title></head></html>");
     await requestPreview(h.db, ws, owner, r.id);
     await run();
-    expect((await repo.getRemediation(h.db, ws, r.id))!.preview).toMatchObject({ status: "failed", reason: expect.stringMatching(/changed since this plan was made \(index\.html\)/) });
-    expect(listPreviews().filter((p) => p.id.startsWith(r.id.slice(0, 8)))).toEqual([]);
+    const failed = (await repo.getRemediation(h.db, ws, r.id))!.preview as { status: string; reason: string; previewId: string };
+    expect(failed).toMatchObject({ status: "failed", reason: expect.stringMatching(/changed since this plan was made \(index\.html\)/) });
+    // Nothing is served and no copy is left (previews are named by their database id since Phase E3).
+    expect(listPreviews().filter((p) => p.id === failed.previewId)).toEqual([]);
+    expect(await repo.getPreviewRecord(h.db, ws, failed.previewId)).toMatchObject({ status: "failed", holder: null });
+    expect((await readdir(twinsDir())).filter((n) => n.startsWith(`${r.id.slice(0, 8)}-`))).toEqual([]);
   });
 
   it("never fetches from another host while crawling the copy, nor from the live site", async () => {

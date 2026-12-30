@@ -4,6 +4,8 @@ import { defineConfig } from "vitest/config";
 const web = (p: string) => fileURLToPath(new URL(`./apps/web/${p}`, import.meta.url));
 
 export default defineConfig({
+  // tsconfig keeps JSX for Next.js ("preserve"); tests that render web components need it compiled.
+  oxc: { jsx: { runtime: "automatic" } },
   resolve: {
     // Lets tests import the web app's route handlers directly (apps/web/test).
     alias: [

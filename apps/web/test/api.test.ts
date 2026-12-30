@@ -3,6 +3,7 @@
  * Covers authentication, scopes, workspace isolation, rate limiting, CSV safety and the crawl request path.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import * as repo from "@sitesense/database";
 import { freshDb, seedWorkspace } from "../../../tests/helpers";
 
@@ -258,6 +259,32 @@ describe("remediations", () => {
     expect(JSON.stringify(one)).not.toContain("secret-before");
     expect((await (await remediations.GET(req("/remediations", B.key))).json()).data).toEqual([]);
     expect((await remediations.GET(req("/remediations?status=bogus", A.key))).status).toBe(400);
+  });
+});
+
+describe("remediation verification and preview state (E3)", () => {
+  it("returns the site-level check without the stored before-state, and the persistent preview record without server internals", async () => {
+    const site = { status: "checked", pages: 6, truncated: 2, byReason: { changed: 1, linker: 2 }, linkersFrom: A.crawl.id, urls: [], requests: 6, delayMs: 60,
+      regressionsOnChanged: [], regressionsElsewhere: [{ checkId: "links.orphan", severity: "medium", title: "Orphan page", urls: ["https://a.example/c"] }], narrowed: [] };
+    const [r] = await h.db.insert(repo.schema.remediations).values({ workspaceId: A.s.workspace.id, websiteId: A.site.id, adapter: "static", title: "t", status: "rolled_back", ops: [], edits: [], refused: [], notes: [], fingerprint: "f2", findings: [], proposedByKind: "user", proposedBy: A.s.user.id, decision: { effect: "require_approval", reasons: [] },
+      verification: { ok: false, method: "m", site, afterRollback: { checked: true, clean: true, regressionsRemaining: [] }, siteBefore: { pages: [{ html: "before-state-body" }] } } }).returning();
+    const { preview } = await repo.createPreviewRecord(h.db, A.s.workspace.id, { remediationId: r!.id, fingerprint: "f2", requestedBy: null, ttlMs: 60_000 });
+    // A served preview whose worker stopped renewing its lease, taken over once already.
+    await h.db.update(repo.schema.previews).set({ status: "ready", kind: "served", holder: "worker-secret-id", host: "host-secret", dir: "C:/secret/twin-dir", url: "http://127.0.0.1:4555/", port: 4555, generation: 3, adoptions: 1, leaseUntil: new Date(Date.now() - 5000) }).where(eq(repo.schema.previews.id, preview.id));
+    const body = await (await remediation.GET(req(`/remediations/${r!.id}`, A.key), params(r!.id))).json();
+    expect(body.data.verification.site).toMatchObject({ status: "checked", truncated: 2, regressionsElsewhere: [{ checkId: "links.orphan" }] });
+    expect(body.data.verification.afterRollback).toEqual({ checked: true, clean: true, regressionsRemaining: [] });
+    expect(body.data.previewState).toMatchObject({ id: preview.id, state: "holder-lost", holderAlive: false, adoptions: 1, generation: 3, url: "http://127.0.0.1:4555/" });
+    expect(body.data.previewState.description).toMatch(/stopped renewing it.*taken over by another worker once/);
+    const text = JSON.stringify(body);
+    for (const secret of ["before-state-body", "siteBefore", "worker-secret-id", "host-secret", "twin-dir"]) expect(text).not.toContain(secret);
+    // Past its expiry the address is withheld, whatever the summary says.
+    await h.db.update(repo.schema.previews).set({ expiresAt: new Date(Date.now() - 1000), leaseUntil: new Date(Date.now() + 30_000) }).where(eq(repo.schema.previews.id, preview.id));
+    const later = await (await remediation.GET(req(`/remediations/${r!.id}`, A.key), params(r!.id))).json();
+    expect(later.data.previewState).toMatchObject({ state: "expired", url: null });
+    // No preview yet: null, not an invented state.
+    const [r2] = await h.db.insert(repo.schema.remediations).values({ workspaceId: A.s.workspace.id, websiteId: A.site.id, adapter: "static", title: "t", status: "awaiting_approval", ops: [], edits: [], refused: [], notes: [], fingerprint: "f3", findings: [], proposedByKind: "user", proposedBy: A.s.user.id, decision: { effect: "require_approval", reasons: [] } }).returning();
+    expect((await (await remediation.GET(req(`/remediations/${r2!.id}`, A.key), params(r2!.id))).json()).data).toMatchObject({ previewState: null, verification: null });
   });
 });
 

@@ -15,13 +15,14 @@ import { deliverWebhook } from "./webhooks";
 import { deliverEmail } from "./email";
 import { deliverChat } from "./chat";
 import { applyRemediationJob, rollbackRemediationJob, settleAbandonedRemediation } from "./remediation";
-import { previewRemediationJob, REMEDIATION_PREVIEW_JOB } from "./twin";
-import { previewLimits, sweepTwins, twinsDir } from "@sitesense/adapters";
+import { previewRemediationJob, REMEDIATION_PREVIEW_JOB, startPreviewKeeper } from "./twin";
 import { ensurePluginsLoaded } from "@sitesense/plugins";
 import { startPluginStatusReporting } from "./plugin-status";
 
 export interface JobContext {
   signal: AbortSignal;
+  /** The worker running the job. */
+  workerId?: string;
   heartbeat: () => Promise<void>;
   /**
    * Runs `fn` in a transaction only while this worker still holds the job's lease (repo.withJobLease).
@@ -59,9 +60,9 @@ export const JOB_HANDLERS: Record<string, JobHandler> = {
   [repo.REMEDIATION_APPLY_JOB]: (db, job, ctx) => {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read site credentials");
-    return applyRemediationJob(db, job, { secretKey, signal: ctx.signal });
+    return applyRemediationJob(db, job, { secretKey, signal: ctx.signal, fenced: ctx.fenced });
   },
-  [REMEDIATION_PREVIEW_JOB]: (db, job, ctx) => previewRemediationJob(db, job, { signal: ctx.signal }),
+  [REMEDIATION_PREVIEW_JOB]: (db, job, ctx) => previewRemediationJob(db, job, { signal: ctx.signal, workerId: ctx.workerId, fenced: ctx.fenced }),
   [repo.REMEDIATION_ROLLBACK_JOB]: (db, job) => {
     const secretKey = process.env.SITESENSE_SECRET_KEY;
     if (!secretKey) throw new Error("SITESENSE_SECRET_KEY is not set; cannot read site credentials");
@@ -100,6 +101,11 @@ export async function reap(db: Db, log: Logger) {
   for (const j of await repo.reapExpiredJobs(db)) {
     log.warn("job.reaped", { jobId: j.id, type: j.type, status: j.status });
     if (j.type === repo.REMEDIATION_APPLY_JOB || j.type === repo.REMEDIATION_ROLLBACK_JOB) await settleAbandonedRemediation(db, j.workspaceId, (j.payload as { remediationId: string }).remediationId).catch((e) => log.error("job.reap-settle-failed", { jobId: j.id, error: (e as Error).message }));
+    if (j.type === REMEDIATION_PREVIEW_JOB) {
+      const p = j.payload as { previewId?: string; adopt?: { previewId: string } };
+      const previewId = p.previewId ?? p.adopt?.previewId;
+      if (previewId) await repo.failAbandonedPreview(db, j.workspaceId, previewId, "The worker building this preview stopped and the job ran out of attempts. Request the preview again.").catch((e) => log.error("job.reap-settle-failed", { jobId: j.id, error: (e as Error).message }));
+    }
     if (j.type === "action.execute") await settleAbandonedAction(db, j.workspaceId, (j.payload as { actionId: string }).actionId, j.status).catch((e) => log.error("job.reap-settle-failed", { jobId: j.id, error: (e as Error).message }));
   }
 }
@@ -131,7 +137,7 @@ export async function runOnce(db: Db, workerId: string, leaseMs = 60_000, signal
         throw e;
       }
     };
-    const result = await handler(db, job, { signal: ac.signal, heartbeat: beat, fenced });
+    const result = await handler(db, job, { signal: ac.signal, heartbeat: beat, fenced, workerId });
     if (ac.signal.aborted) throw ac.signal.reason;
     const held = await repo.completeJob(db, job.id, workerId, result ?? null);
     if (!held) log.warn("job.result-discarded", { jobId: job.id, reason: "lease lost before completion" });
@@ -174,8 +180,9 @@ export async function runWorker(o: WorkerOptions) {
   const pluginReport = startPluginStatusReporting(o.db, o.workerId, "worker", (e) => log.warn("plugins.report-failed", { error: e.message }));
   await pluginReport.flush();
   log.info("worker.start");
-  // Twin copies left by a stopped process (their preview servers died with it).
-  void sweepTwins(twinsDir(), previewLimits().ttlMs).catch(() => undefined);
+  // Digital Twin previews held in the database: lease renewal, expiry, adoption of previews whose
+  // worker died, and a sweep of copies no active preview names (at start, then every minute).
+  const previews = startPreviewKeeper(o.db, o.workerId, { onError: (e) => log.warn("previews.keeper-failed", { error: e.message }) });
   while (!o.signal.aborted) {
     o.onHeartbeat?.();
     try {
@@ -196,6 +203,7 @@ export async function runWorker(o: WorkerOptions) {
     }
   }
   await repo.releaseLease(o.db, SCHEDULER_LEASE, o.workerId).catch(() => undefined);
+  await previews.stop();
   await pluginReport.stop(true);
   if (o.register !== false) await repo.stopWorker(o.db, o.workerId).catch(() => undefined);
   log.info("worker.stop");

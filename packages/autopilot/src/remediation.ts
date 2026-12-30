@@ -15,9 +15,12 @@
 import * as repo from "@sitesense/database";
 import type { Db } from "@sitesense/database";
 import {
-  AdapterError, ApplyError, allowedRoots, applyEdits, auditDiff, checkAllowedRoot, conflicts, describeOp, fetchedPageState, fetchPage, fetchText, getAdapterFactory, inverse,
-  opPath, opSatisfied, OpError, pageAuditAsync, planFingerprint, readBack, regressions, revealedPaths, sitemapXml, validateOps, type Detection, type Edit, type PatchOp, type SiteAdapter,
+  AdapterError, ApplyError, allowedRoots, applyEdits, checkAllowedRoot, conflicts, describeOp, fetchedPageState, fetchPage, fetchText, getAdapterFactory, inverse,
+  opPath, opSatisfied, OpError, planFingerprint, readBack, sitemapXml, validateOps, type Detection, type Edit, type PatchOp, type SiteAdapter,
+  auditedPaths, buildSiteScope, fetchSiteFiles, fetchSiteState, scopeSeeds, siteAuditAsync, siteDiff, siteVerifyMaxPages, type SiteDiff, type SiteScope, type SiteSnapshot,
 } from "@sitesense/adapters";
+import { normalizeUrl } from "@sitesense/core";
+import type { Finding } from "@sitesense/site-audit";
 import { WORDPRESS_PROVIDER, wordpressAdapterFor } from "@sitesense/integrations";
 import { evaluate, roleHas, ROLES, type Principal } from "@sitesense/policies";
 import type { Person } from "./publish";
@@ -203,24 +206,73 @@ function siteFileChecks(ops: PatchOp[]) {
   return ops.flatMap((op) => op.kind === "set-robots-txt" ? [{ path: "/robots.txt", expect: op.content }] : op.kind === "set-sitemap" ? [{ path: "/sitemap.xml", expect: sitemapXml(op.urls) }] : []);
 }
 
-async function liveAudit(siteUrl: string, paths: string[], allowPrivateNetwork: boolean) {
-  const origin = new URL(siteUrl).origin;
-  const pages = await Promise.all(paths.map((p) => fetchPage(new URL(p, origin).toString(), { allowPrivateNetwork })));
-  return { pages, findings: await pageAuditAsync(pages, siteUrl) };
-}
 const brief = (f: { checkId: string; severity: string; title: string; affectedUrls: string[] }) => ({ checkId: f.checkId, severity: f.severity, title: f.title, urls: f.affectedUrls.slice(0, 5) });
+const changedPathsOf = (ops: PatchOp[]) => [...new Set(ops.map(opPath).filter((p): p is string => !!p))];
+type Site = { id: string; url: string; allowPrivateNetwork: boolean; crawlDelayMs: number };
+const fetchOptions = (site: Site) => ({ allowPrivateNetwork: site.allowPrivateNetwork, delayMs: Math.max(0, site.crawlDelayMs) });
+
+/**
+ * What the site looked like before the change, around it (stored on the remediation, so an
+ * interrupted job can still compare after a restart): the neighbourhood that is verified, its
+ * findings and which of its pages the audit could judge.
+ */
+interface SiteBefore {
+  scope: SiteScope;
+  findings: Finding[];
+  auditedPaths: string[];
+  linkersFrom: string | null;
+  requests: number;
+  delayMs: number;
+  pages: number;
+}
+
+/**
+ * Builds the verification neighbourhood of a change and audits it before writing: the changed pages
+ * and what they name, their linkers and pages sharing their title or description in the latest
+ * completed crawl, and the sitemap when robots.txt or the sitemap change.
+ */
+async function siteBefore(db: Db, ws: string, r: repo.Remediation, site: Site, ctx: RemediationContext): Promise<SiteBefore> {
+  const ops = r.ops as PatchOp[];
+  const origin = new URL(site.url).origin;
+  const fo = fetchOptions(site);
+  const changedUrls = changedPathsOf(ops).map((p) => normalizeUrl(new URL(p, origin).toString())!).filter(Boolean);
+  const files = await fetchSiteFiles(site.url, fo);
+  const changed = [];
+  for (const u of changedUrls) { await new Promise((res) => setTimeout(res, fo.delayMs)); changed.push(await fetchPage(u, fo)); }
+  // A page that cannot be fetched now (refused by the SSRF guard, unreachable) cannot be verified after the change.
+  const unreachable = changed.filter((p) => p.error);
+  if (unreachable.length) throw new Error(`${unreachable.map((p) => `${new URL(p.url).pathname}: ${p.error}`).join("; ")}`);
+  const crawl = await repo.latestSucceededCrawl(db, ws, site.id);
+  let known: Parameters<typeof buildSiteScope>[0]["known"];
+  if (crawl) {
+    const titles = [...ops.flatMap((o) => o.kind === "set-title" ? [o.value] : []), ...changed.map((p) => p.extract?.title ?? null)].filter((x): x is string => !!x);
+    const descriptions = [...ops.flatMap((o) => o.kind === "set-meta-description" ? [o.value] : []), ...changed.map((p) => p.extract?.metaDescription ?? null)].filter((x): x is string => !!x);
+    const n = await repo.crawlNeighbours(db, ws, crawl.id, { targets: scopeSeeds(site.url, ops, changed), titles, descriptions });
+    known = { linkersOf: (u) => n.linkers.get(u) ?? [], sameTitle: n.sameTitle, sameDescription: n.sameDescription };
+  }
+  const scope = buildSiteScope({ siteUrl: site.url, ops, changed, known, sitemapUrls: files.sitemapUrls, max: siteVerifyMaxPages(ctx.env) });
+  const snap = await fetchSiteState(site.url, scope, { ...fo, files, alwaysFetch: new Set(changedUrls) });
+  return { scope, findings: await siteAuditAsync(snap, site.url), auditedPaths: auditedPaths(snap.pages), linkersFrom: crawl?.id ?? null, requests: snap.requests + changed.length, delayMs: snap.delayMs, pages: snap.pages.length };
+}
+
+const scopeSummary = (b: SiteBefore) => {
+  const byReason: Record<string, number> = {};
+  for (const e of b.scope.entries) for (const x of e.reasons) byReason[x] = (byReason[x] ?? 0) + 1;
+  return { pages: b.scope.entries.length, truncated: b.scope.truncated, byReason, linkersFrom: b.linkersFrom, urls: b.scope.entries.slice(0, 100) };
+};
 
 /**
  * Checks the change against the plan: the adapter's own view of each page, and for live sites the
- * fetched pages, site files and a before/after audit of the affected URLs.
+ * fetched pages, site files and a before/after audit of the change's neighbourhood with the
+ * site-level checks (regressions on other pages count too).
  */
-async function verify(adapter: SiteAdapter, r: repo.Remediation, conn: repo.SiteConnection, site: { url: string; allowPrivateNetwork: boolean }, before: Awaited<ReturnType<typeof liveAudit>> | null, ctx: RemediationContext) {
+async function verify(adapter: SiteAdapter, r: repo.Remediation, conn: repo.SiteConnection, site: Site, before: SiteBefore | null, ctx: RemediationContext) {
   const ops = r.ops as PatchOp[];
   const differences: string[] = [];
   const back = await readBack(adapter, r.edits);
   for (const b of back) differences.push(`${b.label} does not hold the planned content after writing`);
   const origin = new URL(site.url).origin;
-  const paths = [...new Set(ops.map(opPath).filter((p): p is string => !!p))];
+  const paths = changedPathsOf(ops);
   for (const path of paths) {
     const state = await adapter.readPage(path);
     for (const op of ops.filter((o) => opPath(o) === path)) {
@@ -229,58 +281,88 @@ async function verify(adapter: SiteAdapter, r: repo.Remediation, conn: repo.Site
     }
   }
   let live: Record<string, unknown> | null = null;
-  let regress: ReturnType<typeof regressions> = [];
+  let siteResult: Record<string, unknown> = conn.liveVerify
+    ? { status: "not-run", reason: "The change differs from the plan on the site's own files, so the live site was not checked." }
+    : { status: "not-run", reason: "Live verification is off for this site connection: the live site was not fetched, so effects on other pages were not checked." };
+  let regress: Finding[] = [];
   if (conn.liveVerify && !differences.length) {
+    const fo = fetchOptions(site);
+    const changedUrls = paths.map((p) => normalizeUrl(new URL(p, origin).toString())!);
+    // Without the before state (an attempt interrupted before it was stored), only the changed pages are checked.
+    const scope: SiteScope = before?.scope ?? { origin, entries: changedUrls.map((url) => ({ url, reasons: ["changed"] })), truncated: 0 };
     const attempts = Math.max(1, ctx.verifyAttempts ?? 3);
     let liveDiffs: string[] = [];
-    let after: Awaited<ReturnType<typeof liveAudit>> | null = null;
+    let diff: SiteDiff | null = null;
+    let after: SiteSnapshot | null = null;
+    let afterFindings: Finding[] = [];
+    let used = 0;
     for (let i = 0; i < attempts; i++) {
       if (i) await new Promise((res) => setTimeout(res, ctx.verifyDelayMs ?? 2000));
+      used++;
       liveDiffs = [];
-      after = await liveAudit(site.url, paths, site.allowPrivateNetwork);
-      after.pages.forEach((p, idx) => {
-        const path = paths[idx]!;
-        const state = fetchedPageState(p, path);
+      after = await fetchSiteState(site.url, scope, { ...fo, alwaysFetch: new Set(changedUrls) });
+      for (const [idx, path] of paths.entries()) {
+        const p = after.pages.find((x) => x.url === changedUrls[idx]);
+        const state = p ? fetchedPageState(p, path) : null;
         for (const op of ops.filter((o) => opPath(o) === path)) {
-          const d = state ? opSatisfied(op, state, p.finalUrl) : `HTTP ${p.finalStatus ?? p.error}`;
+          const d = state ? opSatisfied(op, state, p!.finalUrl) : `HTTP ${p?.finalStatus ?? p?.error ?? "not fetched"}`;
           if (d) liveDiffs.push(`${path} (live): ${d}`);
         }
-      });
+      }
       for (const f of siteFileChecks(ops)) {
         const got = await fetchText(new URL(f.path, origin).toString(), { allowPrivateNetwork: site.allowPrivateNetwork });
         if (got.text !== f.expect) liveDiffs.push(`${f.path} (live) does not show the new content (HTTP ${got.status ?? got.error})`);
       }
-      if (!liveDiffs.length) break;
+      if (before) {
+        afterFindings = await siteAuditAsync(after, site.url);
+        diff = siteDiff(before, { findings: afterFindings, pages: after.pages }, origin, changedUrls);
+      }
+      // Caches and CDNs: fetch again while the change is not visible yet or a problem may be transient.
+      if (!liveDiffs.length && !diff?.regressions.length) break;
     }
     differences.push(...liveDiffs);
-    const diff = before && after ? auditDiff(before.findings, after.findings, origin, origin, revealedPaths(before.pages, after.pages)) : null;
-    regress = diff ? regressions(diff) : [];
+    regress = diff?.regressions ?? [];
     live = { pages: paths.length, resolved: diff?.resolved.map(brief) ?? [], introduced: diff?.introduced.map(brief) ?? [], revealed: diff?.revealed.map(brief) ?? [] };
+    siteResult = before && diff && after
+      ? {
+        status: "checked", ...scopeSummary(before), attempts: used, requests: after.requests, delayMs: after.delayMs, findingsBefore: before.findings.length, findingsAfter: afterFindings.length,
+        regressionsOnChanged: diff.regressions.filter((f) => diff!.onChanged.includes(f)).map(brief), regressionsElsewhere: diff.regressions.filter((f) => diff!.elsewhere.includes(f)).map(brief),
+        introducedElsewhere: diff.elsewhere.map(brief), narrowed: diff.narrowed.map(brief), resolved: diff.resolved.map(brief), revealed: diff.revealed.map(brief), persisting: diff.persisting,
+      }
+      : { status: "not-run", reason: "The job was interrupted before the site's state before the change was stored, so only the changed pages were checked.", attempts: used };
   }
-  return { ok: differences.length === 0 && regress.length === 0, differences, regressions: regress.map(brief), live, method: conn.liveVerify ? "adapter read-back and live re-fetch with audit" : "adapter read-back (the live site was not fetched)" };
+  return {
+    ok: differences.length === 0 && regress.length === 0, differences, regressions: regress.map(brief), live, site: siteResult,
+    method: conn.liveVerify ? `adapter read-back and live re-fetch with audit${siteResult.status === "checked" ? ` of ${(siteResult as { pages: number }).pages} pages around the change (site-level checks)` : ""}` : "adapter read-back (the live site was not fetched)",
+  };
 }
 
 /** Job `remediation.apply`. Writes only through claimRemediationForApply's gate. */
-export async function applyRemediationJob(db: Db, job: JobLike, ctx: RemediationContext & { signal?: AbortSignal }) {
+export async function applyRemediationJob(db: Db, job: JobLike, ctx: RemediationContext & { signal?: AbortSignal; fenced?: <T>(fn: (tx: Db) => Promise<T>) => Promise<T> }) {
   const { remediationId: id } = job.payload as { remediationId: string };
   const ws = job.workspaceId;
   const sys = { kind: "system" as const, id: "remediation-job" };
-  const gate = await repo.claimRemediationForApply(db, ws, id, APPROVER_ROLES, fingerprintOf);
+  // Bookkeeping is fenced on the job's lease (repo.withJobLease): a worker that stalled past its lease
+  // and lost the job to another worker cannot change the remediation's state or the budget.
+  const w = <T,>(fn: (tx: Db) => Promise<T>) => (ctx.fenced ? ctx.fenced(fn) : fn(db));
+  const gate = await w((tx) => repo.claimRemediationForApply(tx, ws, id, APPROVER_ROLES, fingerprintOf));
   const cur = gate.ok ? gate.remediation : gate.remediation;
   if (!gate.ok) {
     if (cur && (cur.status === "applying" || cur.status === "verifying")) {
       // The approval or plan changed while a previous attempt was writing: put the site back.
       const a = await openForRemediation(db, ws, cur, ctx).catch(() => null);
       const left = a ? await restore(a.adapter, cur.edits) : cur.edits;
-      await repo.transitionRemediation(db, ws, id, ["applying", "verifying"], { status: "failed", error: `Stopped: ${gate.reason}. ${left.length ? "Restoring the previous content failed; check the site." : "The previous content was restored."}` }, sys, "remediation.failed", { reason: gate.reason, restored: !left.length });
+      await w((tx) => repo.transitionRemediation(tx, ws, id, ["applying", "verifying"], { status: "failed", error: `Stopped: ${gate.reason}. ${left.length ? "Restoring the previous content failed; check the site." : "The previous content was restored."}` }, sys, "remediation.failed", { reason: gate.reason, restored: !left.length }));
     }
     if (gate.reason.startsWith("No valid approval") || gate.reason.startsWith("The stored plan")) await repo.notify(db, ws, { kind: "action", severity: "high", title: "A website change was refused: no valid approval for this plan", link: `/app/remediation/${id}` });
     return { applied: false, reason: gate.reason };
   }
   const r = gate.remediation;
   const finish = async (status: "failed" | "rolled_back" | "cancelled" | "applied", from: repo.RemediationStatus[], set: Partial<repo.Remediation>, action: string, data: Record<string, unknown>, refund: boolean) => {
-    if (refund) await repo.consumeBudget(db, ws, "remediations", -1);
-    await repo.transitionRemediation(db, ws, id, from, { status, ...set }, sys, action, data);
+    await w(async (tx) => {
+      if (refund) await repo.consumeBudget(tx, ws, "remediations", -1);
+      await repo.transitionRemediation(tx, ws, id, from, { status, ...set }, sys, action, data);
+    });
     if (status !== "applied") await repo.notify(db, ws, { kind: "action", severity: status === "cancelled" ? "info" : "high", title: status === "rolled_back" ? `A website change was rolled back: ${r.title}` : status === "cancelled" ? `A website change was cancelled: ${r.title}` : `A website change failed: ${r.title}`, body: String(set.error ?? "").slice(0, 300), link: `/app/remediation/${id}` });
     else await repo.notify(db, ws, { kind: "action", severity: "info", title: `A website change was applied and verified: ${r.title}`, link: `/app/remediation/${id}` });
     return { applied: status === "applied", status };
@@ -300,18 +382,20 @@ export async function applyRemediationJob(db: Db, job: JobLike, ctx: Remediation
       const left = await restore(adapter, r.edits);
       return finish("failed", ["applying", "verifying"], { error: `A previous attempt stopped part-way. ${left.length ? "Restoring the previous content failed; check the site." : "The previous content was restored."}` }, "remediation.failed", { reason: "interrupted", restored: !left.length }, true);
     }
-  } else if (!(await repo.consumeBudget(db, ws, "remediations", 1))) {
+  } else if (!(await w((tx) => repo.consumeBudget(tx, ws, "remediations", 1)))) {
     return finish("failed", ["applying"], { error: "The remediations budget is used up or not set (Policies); nothing was written." }, "remediation.failed", { reason: "budget" }, false);
   }
 
-  // Findings on the affected pages before the change (live sites only); an interrupted run resumes without them.
-  let beforeAudit: Awaited<ReturnType<typeof liveAudit>> | null = null;
+  // The site around the change before writing (live sites only). It is stored with the remediation,
+  // so an attempt that resumes after a crash still compares against it.
+  let before: SiteBefore | null = (r.verification as { siteBefore?: SiteBefore } | null)?.siteBefore ?? null;
   if (state === "before") {
     const bad = await conflicts(adapter, r.edits, "before");
     if (bad.length) return finish("failed", ["applying", "verifying"], { error: `The site changed since this plan was made (${bad.map((b) => b.label).join(", ")}); nothing was written. Propose the change again.` }, "remediation.failed", { reason: "conflict", targets: bad.map((b) => b.target) }, true);
-    const paths = [...new Set((r.ops as PatchOp[]).map(opPath).filter((p): p is string => !!p))];
-    const before = conn.liveVerify ? await liveAudit(site.url, paths, site.allowPrivateNetwork) : null;
-    await repo.updateRemediation(db, ws, id, { snapshot: r.edits.map((e) => ({ target: e.target, content: e.before })), verification: before ? { before: before.findings.map(brief) } : null });
+    try { before = conn.liveVerify ? await siteBefore(db, ws, r, site, ctx) : null; } catch (e) {
+      return finish("failed", ["applying"], { error: `Could not read the live site before the change (${(e as Error).message}); nothing was written.` }, "remediation.failed", { reason: "before-state" }, true);
+    }
+    await w((tx) => repo.updateRemediation(tx, ws, id, { snapshot: r.edits.map((e) => ({ target: e.target, content: e.before })), verification: before ? { before: before.findings.map(brief), siteBefore: before } : null }));
     try {
       await applyEdits(adapter, r.edits, { beforeEach: () => { if (aborted()) throw new RemediationCancelled(); } });
     } catch (e) {
@@ -320,25 +404,50 @@ export async function applyRemediationJob(db: Db, job: JobLike, ctx: Remediation
       return finish(cancelled ? "cancelled" : "failed", ["applying"], { error: cancelled ? `Cancelled while writing. ${ae.reverted ? "Nothing remains changed." : "Reverting failed; check the site."}` : ae.message }, cancelled ? "remediation.cancelled" : "remediation.failed", { reason: cancelled ? "cancelled" : ae.code, written: ae.written, reverted: ae.reverted }, true);
     }
     await repo.audit(db, { workspaceId: ws, actorKind: "system", actorId: "remediation-job", action: "remediation.written", target: `remediation:${id}`, data: { targets: r.edits.map((e) => e.target) } });
-    await repo.transitionRemediation(db, ws, id, ["applying"], { status: "verifying" }, sys, "remediation.verifying");
-    beforeAudit = before;
+    await w((tx) => repo.transitionRemediation(tx, ws, id, ["applying"], { status: "verifying" }, sys, "remediation.verifying"));
   } else {
-    if (r.status === "applying") await repo.transitionRemediation(db, ws, id, ["applying"], { status: "verifying" }, sys, "remediation.verifying", { resumed: true });
+    if (r.status === "applying") await w((tx) => repo.transitionRemediation(tx, ws, id, ["applying"], { status: "verifying" }, sys, "remediation.verifying", { resumed: true }));
   }
 
   const rollback = async (status: "rolled_back" | "cancelled", reason: string, verification: Record<string, unknown>) => {
+    if (adapter.canRollback === false) {
+      // The adapter cannot undo the change: never pretend it was rolled back. The budget stays used.
+      return finish("failed", ["verifying"], { error: `${reason} ${adapter.label} cannot roll back automatically, so the change is still on the site: compare it with the diff and undo it by hand.`, verification: { ...verification, rollback: { automatic: false, reason: `${adapter.label} cannot roll back` } } },
+        "remediation.rollback-unsupported", { reason }, false);
+    }
     const left = await restore(adapter, r.edits);
-    return finish(left.length ? "failed" : status, ["verifying"], { error: `${reason} ${left.length ? `Rolling back failed for ${left.map((l) => l.label).join(", ")}; check the site.` : "The previous content was restored."}`, verification, rolledBackAt: left.length ? null : new Date() },
-      left.length ? "remediation.rollback-failed" : status === "cancelled" ? "remediation.cancelled" : "remediation.rolled-back", { reason, restored: !left.length }, true);
+    let afterRollback: Record<string, unknown> | null = null;
+    if (!left.length && before && conn.liveVerify && status === "rolled_back") {
+      // Did the rollback clear the problems? If not, they may come from something else on the site.
+      try {
+        const origin = new URL(site.url).origin;
+        const changedUrls = changedPathsOf(r.ops as PatchOp[]).map((p) => normalizeUrl(new URL(p, origin).toString())!);
+        const snap = await fetchSiteState(site.url, before.scope, { ...fetchOptions(site), alwaysFetch: new Set(changedUrls) });
+        const d = siteDiff(before, { findings: await siteAuditAsync(snap, site.url), pages: snap.pages }, origin, changedUrls);
+        afterRollback = { checked: true, regressionsRemaining: d.regressions.map(brief), clean: d.regressions.length === 0 };
+      } catch (e) { afterRollback = { checked: false, reason: (e as Error).message }; }
+    }
+    const remaining = (afterRollback?.regressionsRemaining as unknown[] | undefined)?.length ?? 0;
+    return finish(left.length ? "failed" : status, ["verifying"], {
+      error: `${reason} ${left.length ? `Rolling back failed for ${left.map((l) => l.label).join(", ")}; check the site.` : "The previous content was restored."}${remaining ? ` After the rollback ${remaining} of these problems remained, so they may not come from this change.` : ""}`,
+      verification: afterRollback ? { ...verification, afterRollback } : verification, rolledBackAt: left.length ? null : new Date(),
+    }, left.length ? "remediation.rollback-failed" : status === "cancelled" ? "remediation.cancelled" : "remediation.rolled-back", { reason, restored: !left.length, ...(afterRollback ? { clean: afterRollback.clean ?? null } : {}) }, true);
   };
   if (aborted()) return rollback("cancelled", "Cancelled before verification.", {});
   let v: Awaited<ReturnType<typeof verify>>;
-  try { v = await verify(adapter, r, conn, site, beforeAudit, ctx); } catch (e) {
+  try { v = await verify(adapter, r, conn, site, before, ctx); } catch (e) {
     return rollback("rolled_back", `Verification could not run: ${(e as Error).message}.`, { error: (e as Error).message });
   }
-  const verification = { ...((r.verification as Record<string, unknown> | null) ?? {}), ...v, at: new Date().toISOString() };
+  const { siteBefore: _kept, ...prior } = (r.verification as Record<string, unknown> | null) ?? {};
+  void _kept;
+  const verification = { ...prior, ...v, at: new Date().toISOString() };
   if (aborted()) return rollback("cancelled", "Cancelled during verification.", verification);
-  if (!v.ok) return rollback("rolled_back", v.differences.length ? `The result differs from the plan: ${v.differences.slice(0, 5).join("; ")}.` : `The change introduced new problems: ${v.regressions.map((x) => x.title).slice(0, 5).join("; ")}.`, verification);
+  if (!v.ok) {
+    const elsewhere = ((v.site as { regressionsElsewhere?: Array<{ title: string; urls: string[] }> }).regressionsElsewhere ?? []);
+    const why = v.differences.length ? `The result differs from the plan: ${v.differences.slice(0, 5).join("; ")}.`
+      : `The change introduced new problems: ${v.regressions.map((x) => x.title).slice(0, 5).join("; ")}${elsewhere.length ? ` (on other pages: ${elsewhere.slice(0, 3).map((x) => `${x.title} at ${x.urls.slice(0, 2).join(", ")}`).join("; ")})` : ""}.`;
+    return rollback("rolled_back", why, verification);
+  }
   return finish("applied", ["verifying"], { verification, appliedAt: new Date(), error: null }, "remediation.applied", { method: v.method }, false);
 }
 
