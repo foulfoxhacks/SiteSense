@@ -132,3 +132,22 @@ re-run on their own when that happened and passed (users-cli alone takes ~76 s).
 - **Verification:** integration for the mailer (real SMTP sink over TCP, PGlite). The add-member
   server action itself is checked by source inspection plus the pure helper (no Next.js request
   context in the test suite).
+
+## M3. API keys outlived and outranked their creator
+
+- **Finding (confirmed):** `repo.verifyApiKey` only checked the hash and `revokedAt`. A key kept working
+  after its creator was removed from the workspace, disabled, or demoted.
+- **Fix:** `packages/database/src/repo.ts`. `verifyApiKey` looks up the creator's membership in the
+  key's workspace and the user's `disabled` flag: no membership or disabled → null; scopes are
+  intersected with `roleHas(currentRole, scope)` (null if none are left). Both the REST API
+  (`apps/web/lib/api.ts`) and MCP (`packages/mcp/src/server.ts`) take scopes from the returned key, so
+  both get the narrowed scopes. `removeMember` (same transaction) revokes the member's keys in that
+  workspace; `setUserDisabled(…, true)` revokes all their keys (re-enabling does not revive them). Keys
+  with no recorded creator (`createdBy` null: created by the system/CLI, or creator row deleted, which
+  SiteSense has no code path for) keep their scopes — an existing test (`tests/database.test.ts`)
+  relies on such keys.
+- **Tests:** `tests/api-key-creator.test.ts` (3): role narrowing and refusal; disabled creator (refused
+  by verification alone, then revoked for good via `setUserDisabled`); removed member (refused by
+  verification alone, revoked via `removeMember`, other workspace's key untouched).
+- **Mutation:** original `repo.ts` → all 3 fail; restored → pass.
+- **Verification:** integration (PGlite).

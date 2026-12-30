@@ -62,7 +62,7 @@ Sign-in uses SiteSense's database rate limiter, not Better Auth's: 8 password at
 
 ## Sessions
 
-Sessions last 7 days and are extended once a day while used. The cookie is `sitesense.session_token` (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS). A password reset (by email or CLI), disabling a user, and removing a member end their sessions; users can end their other sessions under **Account security**. API keys are separate and keep working whatever happens to sessions.
+Sessions last 7 days and are extended once a day while used. The cookie is `sitesense.session_token` (`HttpOnly`, `SameSite=Lax`, `Secure` over HTTPS). A password reset (by email or CLI), disabling a user, and removing a member end their sessions; users can end their other sessions under **Account security**. API keys are separate from sessions, but never outlive or outrank the member who created them: a key stops working when its creator is removed from the workspace or disabled (both also revoke the creator's keys), and its scopes are narrowed to what the creator's current role allows.
 
 ## Secrets
 
