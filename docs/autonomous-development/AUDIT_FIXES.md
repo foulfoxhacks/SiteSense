@@ -102,3 +102,33 @@ re-run on their own when that happened and passed (users-cli alone takes ~76 s).
   still pass unchanged.
 - **Mutation:** original handler → the M1 test fails (429 after 30 failed-captcha attempts); restored → pass.
 - **Verification:** integration (Better Auth handler, local siteverify mock, PGlite counters).
+
+## M2. Sign-in emails through any workspace's SMTP; add-member revealed existing accounts
+
+- **Finding (confirmed):** `createSmtpMailer` sent reset/verification links through
+  `repo.smtpConnectionForUser` = the email connection of the user's oldest-membership workspace that had
+  one. `addMemberAction` adds an existing account to a workspace without that person's consent. So an
+  administrator of any workspace could add someone, point their own workspace's SMTP at a server they
+  control, and read that person's password-reset link. The add-member answer also said whether the
+  address already had an account.
+- **Design chosen (simplest safe):** one instance-level sender from the environment,
+  `SITESENSE_SMTP_URL` (`smtps://…:465`, `smtp://…:587` STARTTLS, or `smtp://127.0.0.1:25?security=none`
+  for a local relay, which refuses credentials without TLS) plus `SITESENSE_SMTP_FROM`. Only the operator
+  can set it. A "designated owner workspace" was not chosen: its administrators would still control the
+  server. The instance sender is trusted to be on a private address (it is operator configuration).
+- **Fix:** `packages/auth/src/mailer.ts` (`instanceSmtpFromEnv`, `createSmtpMailer({ env, tlsCa, log })`),
+  `apps/web/lib/auth-server.ts`; `repo.smtpConnectionForUser` removed so nothing can route sign-in mail
+  through a workspace again. Add-member: `apps/web/lib/member-notes.ts` builds one answer for new and
+  existing accounts; "email confirmed" and the invitation email still only apply to new accounts and
+  are described conditionally. Docs: authentication.md, configuration.md, the member form hint.
+- **Upgrade note:** installs that relied on a workspace email connection for password resets must set
+  `SITESENSE_SMTP_URL` / `SITESENSE_SMTP_FROM`; until then the login page says email is not set up.
+- **Tests:** `tests/auth-mailer.test.ts` (4): mail goes to the instance sink and never to a workspace's
+  connected SMTP sink; unset env → not configured and nothing sent even with a workspace connection;
+  URL parsing/refusals; uniform add-member answer; the action uses it.
+- **Mutation:** mailer falling back to the workspace connection + old member action → "uses
+  SITESENSE_SMTP_URL, and never a workspace's email connection" and "the server action builds its
+  answer only from addMemberNotes" fail; restored → pass.
+- **Verification:** integration for the mailer (real SMTP sink over TCP, PGlite). The add-member
+  server action itself is checked by source inspection plus the pure helper (no Next.js request
+  context in the test suite).

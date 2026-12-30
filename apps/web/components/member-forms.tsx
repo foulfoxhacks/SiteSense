@@ -21,7 +21,7 @@ export function AddMemberForm({ canAddOwner, emailReady }: { canAddOwner: boolea
       </label>
       <label className="flex items-center gap-2 text-[12px] text-muted md:col-span-4">
         <input type="checkbox" name="sendInvite" disabled={!emailReady} defaultChecked={emailReady} className="accent-[var(--accent)]" />
-        {emailReady ? "Email them a link that confirms the address and signs them in" : "Email invitations need Settings > Email (not set up)"}
+        {emailReady ? "Email them a link that confirms the address and signs them in" : "Email invitations need the instance sender (SITESENSE_SMTP_URL, not set)"}
       </label>
       <div className="md:col-span-4 flex items-center gap-3">
         <button className={buttonClass.primary} disabled={pending} type="submit">{pending ? "Adding…" : "Add member"}</button>

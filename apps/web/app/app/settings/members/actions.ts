@@ -7,6 +7,7 @@ import type { Role } from "@sitesense/policies";
 import { requirePermission } from "@/lib/auth";
 import { getAuth, signInOptions } from "@/lib/auth-server";
 import { db } from "@/lib/db";
+import { addMemberNotes } from "@/lib/member-notes";
 
 export type MemberFormState = { error?: string; ok?: string } | undefined;
 const ROLES: Role[] = ["owner", "admin", "editor", "viewer"];
@@ -27,20 +28,20 @@ export async function addMemberAction(_: MemberFormState, fd: FormData): Promise
       workspaceId: s.workspace.id, email: String(fd.get("email") ?? ""), name: String(fd.get("name") ?? ""), role,
       password: password ? password : undefined, invitedBy: s.user.id,
     });
-    const notes: string[] = [created ? `Added ${user.email} as ${role}.` : `${user.email} already had an account and is now ${role} here.`];
-    if (created && fd.get("confirmed") === "on") {
+    const confirmed = fd.get("confirmed") === "on";
+    const sendInvite = fd.get("sendInvite") === "on";
+    const emailReady = sendInvite && (await signInOptions()).email;
+    // Only a new account is changed or emailed: an existing person's verification state is theirs.
+    if (created && confirmed) {
       await repo.setEmailVerified(d, user.id, true);
       await repo.audit(d, { workspaceId: s.workspace.id, actorKind: "user", actorId: s.user.id, action: "member.email-confirmed", target: user.id });
-      notes.push("Email marked as confirmed, so Google or GitHub sign-in works for it.");
     }
-    if (created && fd.get("sendInvite") === "on") {
-      if ((await signInOptions()).email) {
-        await (await getAuth()).api.sendVerificationEmail({ body: { email: user.email, callbackURL: "/app/account" }, headers: withClientAddress(await headers()) });
-        notes.push("Invitation email sent.");
-      } else notes.push("Email is not set up, so no invitation was sent: tell them how to sign in yourself.");
+    if (created && sendInvite && emailReady) {
+      await (await getAuth()).api.sendVerificationEmail({ body: { email: user.email, callbackURL: "/app/account" }, headers: withClientAddress(await headers()) });
     }
     revalidatePath("/app/settings/members");
-    return { ok: notes.join(" ") };
+    // One answer for new and existing accounts (lib/member-notes.ts).
+    return { ok: addMemberNotes(user.email, role, { confirmed, sendInvite, emailReady }) };
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }

@@ -52,7 +52,9 @@ For testing, Cloudflare publishes keys that always pass (`1x00000000000000000000
 
 ## Email
 
-Password-reset and verification links are sent through the SMTP connection set under **Settings → Notifications** (the same sender as notifications). Without one, the "Forgot password?" page says email is not set up; an administrator resets passwords with `sitesense users reset-password <email>`, which also ends that user's sessions.
+Password-reset and verification links are sent through one instance-level sender that the operator sets in the environment: `SITESENSE_SMTP_URL` (`smtps://user:pass@host:465`, `smtp://user:pass@host:587` for STARTTLS, or `smtp://127.0.0.1:25?security=none` for a local relay) and `SITESENSE_SMTP_FROM`. They are never sent through a workspace's email connection (Settings → Notifications): workspace administrators control those servers and could read the reset link of anyone they add to their workspace. Without `SITESENSE_SMTP_URL`, the "Forgot password?" page says email is not set up; an administrator resets passwords with `sitesense users reset-password <email>`, which also ends that user's sessions.
+
+Adding a member answers the same way whether or not the address already has an account (so the form cannot be used to find out who has one); marking the email as confirmed and the invitation email only apply to new accounts.
 
 ## Rate limits and client address
 

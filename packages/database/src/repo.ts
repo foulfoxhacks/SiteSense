@@ -150,20 +150,6 @@ export async function addMember(db: Db, input: { workspaceId: string; email: str
   });
 }
 
-/**
- * The SMTP connection used for sign-in emails (password reset, verification): the first connected
- * email connection in the user's workspaces, oldest membership first. Without a user, any connected
- * one (to tell whether sign-in emails can be sent at all). Includes the encrypted credential.
- */
-export async function smtpConnectionForUser(db: Db, userId?: string) {
-  const base = db.select({ c: t.integrations }).from(t.integrations);
-  const rows = userId
-    ? await base.innerJoin(t.memberships, and(eq(t.memberships.workspaceId, t.integrations.workspaceId), eq(t.memberships.userId, userId)))
-      .where(and(eq(t.integrations.provider, SMTP_PROVIDER), eq(t.integrations.status, "connected"))).orderBy(asc(t.memberships.createdAt), asc(t.integrations.createdAt)).limit(1)
-    : await base.where(and(eq(t.integrations.provider, SMTP_PROVIDER), eq(t.integrations.status, "connected"))).orderBy(asc(t.integrations.createdAt)).limit(1);
-  return rows[0]?.c ?? null;
-}
-
 /** Members of a workspace with their sign-in methods (for the Members page). */
 export async function listMembers(db: Db, workspaceId: string) {
   const rows = await db
