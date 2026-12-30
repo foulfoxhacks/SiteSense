@@ -23,11 +23,31 @@ export const AUTH_LIMITS = {
   other: { limit: 60, windowMs: 15 * 60_000 },
 } as const;
 
-type Rule = { key: (ip: string, email: string) => string; limit: number; windowMs: number };
+/**
+ * emailOnly rules (one bucket per email address, shared by every client) are only checked before the
+ * request and counted after it, and only when the request got past the captcha: otherwise anyone could
+ * use up a person's sign-in or reset budget without solving Turnstile. Rules keyed by client address
+ * are counted first, as before.
+ */
+type Rule = { key: (ip: string, email: string) => string; limit: number; windowMs: number; emailOnly: boolean };
 const per = (name: string, l: { limit: number; windowMs: number }, withEmail = false, emailOnly = false): Rule => ({
   key: (ip, email) => (emailOnly ? `${name}:${email}` : withEmail ? `${name}:${ip}:${email}` : `${name}:${ip}`),
   ...l,
+  emailOnly,
 });
+
+/** Error codes of Better Auth's captcha plugin: the request was stopped before reaching the endpoint. */
+const CAPTCHA_CODES = new Set(["MISSING_RESPONSE", "VERIFICATION_FAILED", "UNKNOWN_ERROR"]);
+
+async function stoppedByCaptcha(res: Response): Promise<boolean> {
+  if (res.status !== 400 && res.status !== 403 && res.status !== 500) return false;
+  try {
+    const body = (await res.clone().json()) as { code?: unknown };
+    return typeof body.code === "string" && CAPTCHA_CODES.has(body.code);
+  } catch {
+    return false;
+  }
+}
 
 const RULES: Array<{ match: (path: string) => boolean; needsEmail: boolean; rules: Rule[] }> = [
   { match: (p) => p === "/sign-in/email", needsEmail: true, rules: [per("login", AUTH_LIMITS.login, true), per("login-email", AUTH_LIMITS.loginPerEmail, false, true)] },
@@ -60,11 +80,23 @@ export async function handleAuthRequest(auth: Auth, db: Db, request: Request): P
         email = String((JSON.parse(new TextDecoder().decode(body)) as { email?: unknown }).email ?? "").trim().toLowerCase().slice(0, 320);
       } catch { /* not JSON: Better Auth rejects it */ }
     }
+    const afterCaptcha: Rule[] = [];
     for (const r of entry.rules) {
+      if (r.emailOnly) {
+        const over = await repo.rateLimitExceeded(db, r.key(ip, email), r.limit);
+        if (over.exceeded) return tooMany(over.retryAfterSec);
+        afterCaptcha.push(r);
+        continue;
+      }
       const res = await repo.rateLimitHit(db, r.key(ip, email), r.limit, r.windowMs);
       if (!res.ok) return tooMany(res.retryAfterSec);
     }
     if (Math.random() < 0.01) void repo.pruneRateLimits(db).catch(() => undefined);
+    const res = await auth.handler(new Request(request.url, { method: request.method, headers, body, redirect: "manual" }));
+    if (afterCaptcha.length && !(await stoppedByCaptcha(res))) {
+      for (const r of afterCaptcha) await repo.rateLimitHit(db, r.key(ip, email), r.limit, r.windowMs);
+    }
+    return res;
   }
   return auth.handler(new Request(request.url, { method: request.method, headers, body, redirect: "manual" }));
 }

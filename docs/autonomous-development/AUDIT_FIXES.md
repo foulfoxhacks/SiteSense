@@ -83,3 +83,22 @@ re-run on their own when that happened and passed (users-cli alone takes ~76 s).
   parser → "parses quotes, export, comments and & in URLs like dotenv" fails; restored → pass.
 - **Verification:** unit for the guard and parser. The systemd README, Docker notes and the CLI wiring
   (`--env-file` through `main`) are not run by a test.
+
+## M1. Per-email sign-in/reset buckets counted before the captcha
+
+- **Finding (confirmed):** `handleAuthRequest` counted every rule, including the per-email buckets
+  shared by all clients (`login-email` 30/15 min, `auth-email-to` 3/hour), before Better Auth's
+  captcha plugin ran, so 30 requests with no Turnstile token locked a person's password sign-in, and 3
+  locked their password reset, for everyone.
+- **Fix:** `packages/auth/src/handler.ts`. Per-address rules are still counted first. Per-email
+  (`emailOnly`) rules are checked without counting (`repo.rateLimitExceeded`) before the request, and
+  counted after it only when the response is not a captcha rejection (Better Auth captcha codes
+  `MISSING_RESPONSE`, `VERIFICATION_FAILED`, `UNKNOWN_ERROR`). Without Turnstile configured nothing is a
+  captcha rejection, so behaviour there is as before (the per-email cap still exists, as it must when
+  addresses can be forged).
+- **Tests:** `tests/auth.test.ts` › Turnstile › "does not let requests without a solved captcha use up a
+  person's per-email budget (audit M1)" and "still caps per-email attempts that solved the captcha".
+  Existing rate-limit tests ("caps attempts per email across addresses", "allows 8 password attempts…")
+  still pass unchanged.
+- **Mutation:** original handler → the M1 test fails (429 after 30 failed-captcha attempts); restored → pass.
+- **Verification:** integration (Better Auth handler, local siteverify mock, PGlite counters).
