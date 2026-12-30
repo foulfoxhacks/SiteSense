@@ -39,7 +39,7 @@ describe("/api/health", () => {
   it("gives details to the recovery supervisor's token and to signed-in users", async () => {
     signedIn = false;
     const probe = await (await get({ [HEALTH_TOKEN_HEADER]: healthProbeToken(KEY) })).json();
-    expect(probe).toMatchObject({ ok: true, checks: { database: { ok: true, driver: "pglite" } } });
+    expect(probe).toMatchObject({ ok: true, checks: { database: { ok: true, driver: h.driver } } });
     signedIn = true;
     expect(await (await get()).json()).toMatchObject({ ok: true, checks: { database: { ok: true } } });
     signedIn = false;

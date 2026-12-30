@@ -122,13 +122,21 @@ jobs:
           SITESENSE_SECRET_KEY: ci-secret-key-not-for-production-0123456789
         run: |
           docker compose -f infrastructure/docker/compose.yaml up -d --wait --wait-timeout 240
-          health=$(curl -fsS http://127.0.0.1:3000/api/health)
+          # without the supervisor's probe token /api/health answers only {"ok":true}
+          public=$(curl -fsS http://127.0.0.1:3000/api/health)
+          echo "$public"
+          test "$public" = '{"ok":true}'
+          token=$(node -e 'process.stdout.write(require("node:crypto").createHmac("sha256", process.env.SITESENSE_SECRET_KEY).update("sitesense-health-probe").digest("base64url"))')
+          health=$(curl -fsS -H "x-sitesense-health-token: $token" http://127.0.0.1:3000/api/health)
           echo "$health"
           echo "$health" | grep -q '"driver":"postgres"'
           # a worker container registered and is heartbeating
           echo "$health" | grep -Eq '"workers":\{"running":[1-9]'
       - name: logs on failure
         if: failure()
+        env:
+          POSTGRES_PASSWORD: ci-password
+          SITESENSE_SECRET_KEY: ci-secret-key-not-for-production-0123456789
         run: docker compose -f infrastructure/docker/compose.yaml logs --no-color
 
   container-rendering:
