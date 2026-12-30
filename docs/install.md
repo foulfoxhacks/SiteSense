@@ -25,11 +25,12 @@ For scripted installs, pass `--non-interactive --email --password --name --org -
 
 `start` runs the recovery supervisor (`apps/recovery`). The supervisor:
 
-- starts `next start`, or `next dev` when there is no build or `--dev` is passed;
+- starts `next start` (it refuses to start without a production build; `--dev` runs `next dev`);
 - probes `/api/health`;
 - restarts the process with backoff when it fails;
-- opens a circuit breaker after repeated failures;
-- records incidents in `<data dir>/recovery/incidents.jsonl`.
+- waits for a replaced process to exit (SIGKILL after 10 s) before starting the new one, so the port and lock are free;
+- opens a circuit breaker after repeated failures, then stops everything and exits non-zero, so systemd (`Restart=on-failure`) or the container runtime restarts SiteSense as a whole;
+- records incidents in `<data dir>/recovery/incidents.jsonl` (rotated to `incidents.jsonl.1` past 5 MB; each incident keeps its first and latest 100 observations).
 
 `sitesense status` and the Health & recovery page both show these incidents.
 

@@ -569,7 +569,9 @@ async function cmdStart(flags: Flags) {
   const stop = () => child.kill("SIGTERM");
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  await new Promise((res) => child.on("exit", res));
+  // Pass the supervisor's exit status on, so systemd's Restart=on-failure sees a failure.
+  const code = await new Promise<number>((res) => child.on("exit", (c, signal) => res(c ?? (signal ? 1 : 0))));
+  process.exitCode = code;
 }
 
 /** MCP on stdio: stdout carries the protocol only; messages for people go to stderr. */

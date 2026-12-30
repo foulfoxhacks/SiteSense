@@ -183,3 +183,36 @@ re-run on their own when that happened and passed (users-cli alone takes ~76 s).
 - **Mutation:** `privateNetworkAllowed` ignoring the switch → the "off by default" test fails; restored → pass.
 - **Verification:** unit/integration for the guard. UI badges and action refusals are not covered by a
   test (no Next.js request context in the suite); checked by typecheck only.
+
+## M5. Recovery supervisor: relaunch races, no hand-over, unbounded incident log, silent `next dev`
+
+- **Finding (confirmed):** a restart sent SIGTERM and launched the replacement immediately (SIGKILL 5 s
+  later), so the new web process could hit EADDRINUSE / the PGlite lock; the half-open trial did the
+  same. An open circuit kept the supervisor alive waiting, and `sitesense start` exited 0 whatever its
+  child did, so systemd's `Restart=on-failure` never took over. `incidents.jsonl` got the whole
+  incident appended on every observation, without a cap. `apps/recovery/src/index.ts` ran `next dev`
+  whenever `.next/BUILD_ID` was missing, even with `SITESENSE_WEB_MODE=start`.
+- **Fix:**
+  - `apps/recovery/src/supervisor.ts`: `relaunch()` awaits `terminate()` (SIGTERM, SIGKILL after
+    `stopGraceMs`, default 10 s; gives up waiting 5 s after SIGKILL) before `launch()`, for backoff
+    restarts and the half-open trial; `stop()` uses the same. New `onCircuitOpen` hook: when set, an
+    opening circuit records "handing over to the service manager" and calls it instead of scheduling
+    a trial restart. Incidents keep their first and latest `maxIncidentEntries` (100) observations and
+    actions; `incidents.jsonl` rotates to `incidents.jsonl.1` past `incidentLogMaxBytes` (5 MB), so at
+    most ~10 MB on disk; write errors are logged instead of crashing the supervisor.
+  - `apps/recovery/src/index.ts`: passes `onCircuitOpen` → stop children, exit 1. Web mode decided by
+    `webModeFor()` (`apps/recovery/src/web-mode.ts`): `start` without a build is an error (exit 1),
+    unknown values are errors, unset keeps the old dev convenience.
+  - `packages/cli/src/bin.ts` `start`: exits with the supervisor's status (signal → 1).
+  - `infrastructure/systemd/sitesense.service`: `Restart=on-failure` kept (now effective), `RestartSec`
+    5 → 10 s, comment explains the hand-over. docs/install.md updated.
+- **Tests:** `apps/recovery/test/supervisor.test.ts` (4 new): fake children that ignore SIGTERM — the
+  replacement spawns only after the old one's exit, and SIGTERM then SIGKILL were sent; circuit
+  hand-over (hook called, no half-open restart after the cooldown); incident trimming and rotation;
+  `webModeFor` refuses `start` without a build. Existing supervisor tests unchanged and passing.
+- **Mutation:** (a) not awaiting termination → "waits for the old process…" fails; (b) not calling
+  the hook → "hands over…" fails; (c) no trim/rotation → "bounds incident growth" fails; (d) falling
+  back to dev → "refuses SITESENSE_WEB_MODE=start…" fails. All restored → pass.
+- **Verification:** unit/integration (real child processes and HTTP probes; fake children for the
+  SIGTERM-ignoring case). Not verified: the index.ts process exit and `sitesense start` exit-code
+  propagation under real systemd (no Linux host here).
